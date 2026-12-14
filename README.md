@@ -73,6 +73,15 @@ git pull
 
 然后重启 DSH。便签、目标勾选和工作区设置都保存在数据目录里，更新不会覆盖。
 
+### 从 Plastic Memories 升级
+
+插件改过两次名（`deepseek-plastic-memories` → `dsh-notion-it` → `dsh-note-it`），旧存档不需要手工迁移：
+
+- **数据目录**：`$DSH_HOME/plastic-memories/` 里有 `memories.json` 时继续用旧目录，不会复制也不会清空。
+- **来源便签**：库里以 `plastic-memories:` / `dsh-notion-it:` 开头的段在加载时迁到 `dsh-note-it:*`，开关、改写和删除标记都跟着走。
+- **旧会话**：会话日志里记下的 `plastic-memory` / `plastic-memory-instructions` 来源名，在面板里显示成改名后的「本轮目标 / 工作区指令（便签临时替代）」；此前写下的指令替代正文也能被认出并正常撤销。
+- **需要你动手的两处**：profile 补丁里的注册 id 改成 `dsh-note-it`；旧的 `/plastic-memories/*` 路由不再注册，面板和插件要一起升级。浏览器里旧的 `localStorage` 偏好（高亮缓动等）会回到默认值。
+
 ## 使用
 
 面板左侧是「便签 / 系统 / 项目 / 设置」四个页签，右侧常驻「发送 / 报文 / 历史」三页。
@@ -200,7 +209,7 @@ git pull
 
 ```bash
 npm run check   # JS 语法 + 静态不变量
-npm test        # 单元、路由与 GitHub 读取回归测试
+npm test        # 519 项：单元、路由、GitHub 读取与技能门控回归
 ```
 
 目录：
@@ -214,6 +223,7 @@ npm test        # 单元、路由与 GitHub 读取回归测试
 | `lib/inject.mjs` | 本轮目标载荷与投递账本 |
 | `lib/` | 存储、装配、报文、来源扫描、上游探测 |
 | `test/` | 单元与路由回归测试 |
+| `docs/` | 配图、GUI 验收手册与宿主接缝兼容性扫描 |
 
 欢迎提 issue 和 PR。改动请附带测试，保持 `npm run check` 与 `npm test` 全绿。
 
