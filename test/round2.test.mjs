@@ -202,26 +202,26 @@ test('isInside treats case variants as the same directory on Windows', () => {
 test('a locked read-modify-write keeps a concurrent create', async () => {
   const root = await mkdtemp(join(tmpdir(), 'plame-rmw-'))
   try {
-    await mutateProjectFile(root, FILES.notes, () => ({ value: { schemaVersion: 1, notes: [] }, result: null }))
+    await mutateProjectFile(root, FILES.config, () => ({ value: { schemaVersion: 1, skills: [] }, result: null }))
 
     // 两次「基于最新文件」的追加：第二次必须看到第一次的结果。
-    await mutateProjectFile(root, FILES.notes, (text) => {
-      const parsed = text === null ? { notes: [] } : JSON.parse(text)
+    await mutateProjectFile(root, FILES.config, (text) => {
+      const parsed = text === null ? { skills: [] } : JSON.parse(text)
       return {
-        value: { schemaVersion: 1, notes: [...parsed.notes, { id: 'a', title: 'A', body: 'x', version: 1 }] },
+        value: { ...parsed, skills: [...parsed.skills, 'a'] },
         result: null,
       }
     })
-    await mutateProjectFile(root, FILES.notes, (text) => {
-      const parsed = text === null ? { notes: [] } : JSON.parse(text)
+    await mutateProjectFile(root, FILES.config, (text) => {
+      const parsed = text === null ? { skills: [] } : JSON.parse(text)
       return {
-        value: { schemaVersion: 1, notes: [...parsed.notes, { id: 'b', title: 'B', body: 'y', version: 1 }] },
+        value: { ...parsed, skills: [...parsed.skills, 'b'] },
         result: null,
       }
     })
 
-    const saved = JSON.parse(await readFile(join(root, '.plame', 'notes.json'), 'utf8'))
-    assert.equal(saved.notes.length, 2, '两次追加都要在，不能只留最后一个')
+    const saved = JSON.parse(await readFile(join(root, '.plame', 'config.json'), 'utf8'))
+    assert.deepEqual(saved.skills, ['a', 'b'], '两次追加都要在，不能只留最后一个')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -230,14 +230,14 @@ test('a locked read-modify-write keeps a concurrent create', async () => {
 test('a stale revision on the locked write is refused', async () => {
   const root = await mkdtemp(join(tmpdir(), 'plame-rmw2-'))
   try {
-    const first = await mutateProjectFile(root, FILES.notes, () => ({
-      value: { schemaVersion: 1, notes: [] }, result: null,
+    const first = await mutateProjectFile(root, FILES.config, () => ({
+      value: { schemaVersion: 1, skills: [] }, result: null,
     }))
-    await mutateProjectFile(root, FILES.notes, () => ({
-      value: { schemaVersion: 1, notes: [{ id: 'x', title: 'X', body: 'b', version: 1 }] }, result: null,
+    await mutateProjectFile(root, FILES.config, () => ({
+      value: { schemaVersion: 1, skills: ['x'] }, result: null,
     }))
     await assert.rejects(
-      () => mutateProjectFile(root, FILES.notes, () => ({ value: { schemaVersion: 1, notes: [] }, result: null }), {
+      () => mutateProjectFile(root, FILES.config, () => ({ value: { schemaVersion: 1, skills: [] }, result: null }), {
         expectedRevision: first.revision,
       }),
       /changed since it was read/,

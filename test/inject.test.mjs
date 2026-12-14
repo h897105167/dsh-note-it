@@ -18,10 +18,89 @@ function stateWith(count, policy = 'prefix') {
   return { state, mode, notes }
 }
 
-/** 项目边：开关打开时才注入项目便签；policy 字段不由面板暴露。 */
-function projectWith(notes) {
-  return { enabled: true, retroEnabled: true, scope: '/w', notes }
+/** 本轮目标：一个 owner/name 仓库加一条已规整的 issue。 */
+function targetsWith(issues = [targetIssue()]) {
+  return { repo: 'acme/widgets', issues }
 }
+
+function targetIssue(overrides = {}) {
+  return {
+    number: 7,
+    title: 'Fix the widget',
+    state: 'open',
+    body: 'widget body',
+    html_url: 'https://github.com/acme/widgets/issues/7',
+    labels: ['bug'],
+    updated_at: '2026-12-01T00:00:00Z',
+    ...overrides,
+  }
+}
+
+test('two sessions do not consume each other\'s target delivery records', () => {
+  const { state, mode } = stateWith(0)
+  const targets = targetsWith()
+  const ledger = new Map()
+
+  const first = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets, ledger })
+  commitDelivery(ledger, first.entries)
+
+  const other = previewPayload({ state, modeId: mode.id, sessionId: 's2', turn: 1, step: 1, targets, ledger })
+  assert.ok(other !== null, '另一个会话在同一 turn/step 上仍应收到')
+})
+
+test('switching the memory preset inside a turn does not re-send the same target', () => {
+  const { state, mode } = stateWith(0)
+  const second = addMode(state, '第二套', 2)
+  const targets = targetsWith()
+  const ledger = new Map()
+
+  const first = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets, ledger })
+  assert.ok(first !== null)
+  commitDelivery(ledger, first.entries)
+
+  const again = previewPayload({ state, modeId: second.id, sessionId: 's1', turn: 1, step: 2, targets, ledger })
+  assert.equal(again, null, '换预设不能让同一批 issue 在本轮重投')
+})
+
+test('no selected issue means no payload at all', () => {
+  const { state, mode } = stateWith(0)
+  assert.equal(previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets: { repo: 'acme/widgets', issues: [] }, ledger: new Map() }), null)
+  assert.equal(previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, ledger: new Map() }), null)
+})
+
+test('preview alone does not record delivery, so a dropped payload can be retried', () => {
+  const { state, mode } = stateWith(0)
+  const targets = targetsWith()
+  const ledger = new Map()
+
+  const preview = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets, ledger })
+  assert.ok(preview !== null)
+  assert.equal(ledger.size, 0, '预算检查之前不能记账')
+
+  // 模拟超预算：丢弃，不 commit。
+  const again = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets, ledger })
+  assert.ok(again !== null, '没有提交过，就还能再发')
+
+  commitDelivery(ledger, again.entries)
+  const after = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, targets, ledger })
+  assert.equal(after, null, '提交之后才真正抑制')
+})
+
+test('global notes stay out of the context payload; only selected issues enter it', () => {
+  const { state, mode } = stateWith(1, 'prefix')
+  const compiled = previewPayload({ state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, targets: targetsWith(), ledger: new Map() })
+  assert.match(compiled.text, /^<memory_payload>/)
+  assert.match(compiled.text, /<issue_targets>/)
+  assert.match(compiled.text, /widget body/)
+  assert.match(compiled.text, /#7 Fix the widget/)
+  assert.doesNotMatch(compiled.text, /\nb0\n/, '全局便签只做前后缀，不进记忆载荷')
+  assert.doesNotMatch(compiled.text, /全局记忆|项目记忆/)
+})
+
+test('a target without issues contributes nothing', () => {
+  const { state, mode } = stateWith(1)
+  assert.equal(previewPayload({ state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, targets: { repo: 'acme/widgets', issues: [] }, ledger: new Map() }), null)
+})
 
 test('isDue treats an unseen key as due for every policy', () => {
   for (const policy of ['first', 'turn', 'step']) {
@@ -43,72 +122,6 @@ test('the ledger key carries session, scope, mode, note and version', () => {
   const note = { id: 'n1', version: 1 }
   assert.notEqual(ledgerKey(scopeA, note), ledgerKey(scopeB, note))
   assert.notEqual(ledgerKey(scopeA, note), ledgerKey(scopeA, { id: 'n1', version: 2 }), '版本不同就是不同投递')
-})
-
-test('two sessions do not consume each other\'s project records', () => {
-  const { state, mode } = stateWith(0)
-  const project = projectWith([{ id: 'p1', title: 'p', body: 'body', enabled: true }])
-  const ledger = new Map()
-
-  const first = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, project, ledger })
-  commitDelivery(ledger, first.entries)
-
-  const other = previewPayload({ state, modeId: mode.id, sessionId: 's2', turn: 1, step: 1, project, ledger })
-  assert.ok(other !== null, '另一个会话在同一 turn/step 上仍应收到')
-})
-
-test('an empty project still gets a retro anchor marker', () => {
-  const { state, mode } = stateWith(0)
-  const preview = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, project: projectWith([]), ledger: new Map() })
-  assert.ok(preview !== null)
-  assert.match(preview.text, /还没有已批准的约束或目标/)
-  assert.ok(preview.entries.some((entry) => entry.noteId === 'project-marker'), '空项目也要有本轮投递锚点')
-})
-
-test('preview alone does not record delivery, so a dropped payload can be retried', () => {
-  const { state, mode } = stateWith(0)
-  const project = projectWith([{ id: 'p1', title: 'p', body: 'body', enabled: true }])
-  const ledger = new Map()
-
-  const preview = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, project, ledger })
-  assert.ok(preview !== null)
-  assert.equal(ledger.size, 0, '预算检查之前不能记账')
-
-  // 模拟超预算：丢弃，不 commit。
-  const again = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, project, ledger })
-  assert.ok(again !== null, '没有提交过，就还能再发')
-
-  commitDelivery(ledger, again.entries)
-  const after = previewPayload({ state, modeId: mode.id, sessionId: 's1', turn: 1, step: 1, project, ledger })
-  assert.equal(after, null, '提交之后才真正抑制')
-})
-
-test('global notes no longer enter the context payload; only project notes do', () => {
-  const { state, mode } = stateWith(1, 'prefix')
-  const project = projectWith([{ id: 'p1', title: '项目目标', body: 'p', enabled: true, kind: 'constraint' }])
-  const compiled = previewPayload({ state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, project, ledger: new Map() })
-  assert.match(compiled.text, /^<memory_payload>/)
-  assert.match(compiled.text, /\np\n/)
-  assert.doesNotMatch(compiled.text, /\nb0\n/, '全局便签现在只做前后缀，不再进记忆载荷')
-  assert.doesNotMatch(compiled.text, /项目目标/)
-  assert.doesNotMatch(compiled.text, /全局记忆|项目记忆/)
-})
-
-test('a disabled project contributes nothing', () => {
-  const { state, mode } = stateWith(1)
-  const project = { enabled: false, notes: [{ id: 'p1', title: 'x', body: 'y', enabled: true }] }
-  assert.equal(previewPayload({ state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, project, ledger: new Map() }), null)
-})
-
-test('project memory is off by default even when the project itself is enabled', () => {
-  const { state, mode } = stateWith(1)
-  const project = {
-    enabled: true,
-    scope: '/w',
-    notes: [{ id: 'p1', title: '项目目标', body: 'p', enabled: true, kind: 'constraint' }],
-  }
-  assert.equal(previewPayload({ state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, project, ledger: new Map() }), null,
-    'retroEnabled 缺省为 false 时不能偷偷注入项目便签')
 })
 
 test('decoration keeps prefix and suffix in list order', () => {
@@ -225,22 +238,16 @@ test('a garbage ledger loads without throwing', () => {
   assert.equal(loadLedger({ a: { turn: 1, step: 2 } }).size, 1)
 })
 
-test('候选清单覆盖项目边每张便签，关掉的也说明原因', () => {
+test('候选清单给出本轮目标的投递状态', () => {
   const { state, mode } = stateWith(0)
-  const project = projectWith([
-    { id: 'p1', title: '开', body: 'a', enabled: true },
-    { id: 'p2', title: '关', body: 'b', enabled: false },
-    { id: 'p3', title: '空', body: '', enabled: true },
-  ])
   const compiled = previewPayload({
-    state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, ledger: new Map(), candidates: true, project,
+    state, modeId: mode.id, sessionId: 's', turn: 1, step: 1, ledger: new Map(), candidates: true, targets: targetsWith(),
   })
-  assert.equal(compiled.entries.length, 1, '只注入启用的非空项目便签')
-  assert.equal(compiled.candidates.length, 3, '候选要覆盖全部三张')
-  const off = compiled.candidates.find((row) => row.id === 'p2')
-  assert.equal(off.enabled, false)
-  assert.equal(off.due, false)
-  assert.match(off.reason, /关闭|未启用/)
+  assert.equal(compiled.entries.length, 1, '勾选的 issue 作为一条目标注入')
+  assert.equal(compiled.candidates.length, 1)
+  assert.equal(compiled.candidates[0].id, 'issue-target:acme/widgets')
+  assert.equal(compiled.candidates[0].enabled, true)
+  assert.equal(compiled.candidates[0].due, true)
 })
 
 test('纯图片消息：前缀在图片前，后缀在图片后', () => {

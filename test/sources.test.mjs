@@ -10,6 +10,7 @@ import {
   assembleInstructionFiles,
   createSourceStore,
   hasInstructionOverrides,
+  keepSectionsOf,
   listSourceNotes,
   mergeSourceNotes,
   normalizeSourceState,
@@ -74,7 +75,133 @@ test('标题前的空白行不会被丢掉，拼回去仍与磁盘逐字相同',
   assert.equal(parts[0].body, text, '前导空行并进第一节正文')
 })
 
-test('同一段规则只生成一张便签：跨文件重复按正文去重', () => {
+test('标题与空行都切：标题跟随首段，每段一张便签，拼回逐字节一致', () => {
+  const text = [
+    '# 规则',
+    '',
+    '第一段。',
+    '',
+    '第二段。',
+    '',
+    '## 构建',
+    '',
+    '运行 build。',
+    '',
+    '再补一句。',
+    '',
+    '## 测试',
+    '',
+    '运行 test。',
+    '',
+  ].join('\n')
+  const parts = splitInstructionText(text)
+  assert.deepEqual(parts.map((part) => part.title), ['规则', '第二段。', '构建', '再补一句。', '测试'])
+  assert.deepEqual(parts.map((part) => part.heading), [true, false, true, false, true])
+  assert.deepEqual(parts.map((part) => part.index), [0, 1, 2, 3, 4])
+  assert.equal(parts[0].keyTag, '0:规则', '第一节沿用旧键')
+  assert.equal(parts[2].keyTag, '1:构建', '第二节沿用旧键')
+  assert.equal(parts[1].keyTag.startsWith('p'), true, '段落键带 p 前缀')
+  assert.equal(parts.map((part) => part.body).join(''), text)
+})
+
+test('代码围栏里的空行和 # 行不切段', () => {
+  const text = [
+    '# 规则',
+    '',
+    '```js',
+    'const a = 1',
+    '',
+    '# 这不是标题',
+    '```',
+    '',
+    '尾段。',
+    '',
+  ].join('\n')
+  const parts = splitInstructionText(text)
+  assert.equal(parts.length, 2)
+  assert.equal(parts[0].title, '规则')
+  assert.equal(parts[1].title, '尾段。')
+  assert.equal(parts[0].body.includes('# 这不是标题'), true)
+  assert.equal(parts.map((part) => part.body).join(''), text)
+})
+
+test('有标题的 CRLF 文件也能按段落拆并逐字节拼回', () => {
+  const text = '# 标题\r\n\r\n第一段\r\n\r\n第二段\r\n'
+  const parts = splitInstructionText(text)
+  assert.equal(parts.length, 2)
+  assert.equal(parts[0].title, '标题')
+  assert.equal(parts[1].title, '第二段')
+  assert.equal(parts.map((part) => part.body).join(''), text)
+})
+
+test('同一个文件里完全相同的段落各用各的键', () => {
+  const text = '同一段。\n\n同一段。\n'
+  const parts = splitInstructionText(text)
+  assert.equal(parts.length, 2)
+  assert.equal(parts[0].keyTag === parts[1].keyTag, false)
+  assert.equal(parts[1].keyTag.endsWith('-2'), true)
+  assert.equal(parts.map((part) => part.body).join(''), text)
+})
+
+test('用户改写过整节时这一节不拆，避免改写和后续段落重复注入', () => {
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const parts = splitInstructionText(text, { keepSections: ['# 规则\n\n第一段。\n'] })
+  assert.equal(parts.length, 2, 'keepSections 只认整节正文，段落原文不会让整节保持')
+  const whole = splitInstructionText(text, { keepSections: [text] })
+  assert.equal(whole.length, 1)
+  assert.equal(whole[0].body, text)
+  assert.equal(whole[0].heading, true)
+})
+
+test('整节原文在磁盘上改过一段时，仍按节序号与标题保持整节', () => {
+  const oldText = '# 规则\n\n第一段。\n\n第二段。\n'
+  const newText = '# 规则\n\n第一段（磁盘改过）。\n\n第二段。\n'
+  const parts = splitInstructionText(newText, {
+    keepSections: [{ index: 0, title: '规则', body: oldText }],
+  })
+  assert.equal(parts.length, 1)
+  assert.equal(parts[0].body, newText)
+})
+
+test('两节各有一段相同正文时，段落键按节区分，删一节不串另一节', () => {
+  const text = '# 甲\n\n甲首段\n\nrepeat\n\n# 乙\n\n乙首段\n\nrepeat\n'
+  const parts = splitInstructionText(text)
+  const repeats = parts.filter((part) => part.title === 'repeat')
+  assert.equal(repeats.length, 2)
+  assert.equal(repeats[0].keyTag === repeats[1].keyTag, false)
+  assert.ok(repeats[0].keyTag.endsWith('-s0'))
+  assert.ok(repeats[1].keyTag.endsWith('-s1'))
+})
+
+test('删掉另一节的同文段落时，本节段落的开关不跟着丢', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 甲\n\n甲首段\n\nrepeat\n\n# 乙\n\n乙首段\n\nrepeat\n'
+  const first = paragraphState(text, path)
+  const firstRepeat = first.parts.find((part) => part.title === 'repeat' && part.section === 0)
+  const firstKey = 'ins:c:/w/agents.md#' + firstRepeat.keyTag
+  first.state.notes[firstKey].defaultEnabled = false
+  first.state.notes[firstKey].enabled = false
+
+  const shorter = '# 甲\n\n甲首段\n\nrepeat\n\n# 乙\n\n乙首段\n'
+  const secondParts = splitInstructionText(shorter)
+  const result = mergeSourceNotes(first.state, secondParts.map((part) => ({
+    key: 'ins:c:/w/agents.md#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: {
+      path, index: part.index, section: part.section, sectionTitle: part.sectionTitle,
+      sectionBody: part.sectionBody,
+      sectionStart: part.sectionStart, sectionTag: part.sectionTag, wholeSection: part.wholeSection, split: true,
+    },
+  })))
+  assert.equal(first.state.notes[firstKey].defaultEnabled, false, '本节禁用状态还在')
+  assert.equal(first.state.notes[firstKey].body, 'repeat\n\n')
+  assert.equal(result.missing.some((key) => key.endsWith('-s1')), true, '被删的另一节段落标缺失')
+})
+
+test('每个文件各自保留自己的便签：不再跨文件按正文去重', () => {
   const state = normalizeSourceState(null)
   const discovered = [
     {
@@ -87,9 +214,236 @@ test('同一段规则只生成一张便签：跨文件重复按正文去重', ()
     },
   ]
   const result = mergeSourceNotes(state, discovered)
+  assert.equal(result.created.length, 2, '两个文件都要有自己的卡')
+  assert.equal(result.duplicates.length, 0)
+  assert.ok(state.notes['ins:c:/a/agents.md#0:a'])
+  assert.ok(state.notes['ins:c:/b/agents.md#0:a'])
+})
+
+function paragraphState(text, path = 'C:/w/AGENTS.md') {
+  const parts = splitInstructionText(text)
+  const state = normalizeSourceState(null)
+  const entries = parts.map((part) => ({
+    key: 'ins:' + path.toLowerCase() + '#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: {
+      path,
+      scope: 'project',
+      index: part.index,
+      section: part.section,
+      sectionTitle: part.sectionTitle,
+      sectionBody: part.sectionBody,
+      sectionStart: part.sectionStart,
+      sectionTag: part.sectionTag,
+      wholeSection: part.wholeSection,
+      split: true,
+    },
+  }))
+  mergeSourceNotes(state, entries)
+  return { state, parts, entries }
+}
+
+function discoveredParts(parts, path) {
+  return parts.map((part) => ({
+    key: 'ins:' + path.toLowerCase() + '#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: {
+      path, index: part.index, section: part.section, sectionTitle: part.sectionTitle,
+      sectionBody: part.sectionBody,
+      sectionStart: part.sectionStart, sectionTag: part.sectionTag, wholeSection: part.wholeSection, split: true,
+    },
+  }))
+}
+
+test('段落便签：停用一段只移除该段，标题和其余段保留', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n\n第三段。\n'
+  const { state, parts } = paragraphState(text, path)
+  const second = 'ins:c:/w/agents.md#' + parts[1].keyTag
+  state.notes[second].defaultEnabled = false
+  state.notes[second].enabled = false
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, 'm1')
+  const out = files[0].text
+  assert.equal(out.includes('第二段。'), false)
+  assert.ok(out.includes('# 规则'))
+  assert.ok(out.includes('第一段。'))
+  assert.ok(out.includes('第三段。'))
+  assert.equal(hasInstructionOverrides([{ path, display: 'AGENTS.md', exists: true, text }], state, 'm1'), true)
+})
+
+test('段落改名只在面板生效，不会凭空注入一个 Markdown 标题', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const { state, parts } = paragraphState(text, path)
+  state.notes['ins:c:/w/agents.md#' + parts[1].keyTag].meta.label = '新名字'
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, 'm1')
+  const out = files[0].text
+  assert.equal(out.includes('## 新名字'), false)
+  assert.ok(out.includes('第二段。'))
+})
+
+// 改名前的库把插件自己的段写成 plastic-memories:*。这些段必须跟着迁移到新前缀，
+// 否则装配时对不上真实段名，面板会一直把它们标成「缺失」，用户以为改写失效了。
+test('旧插件名前缀的段与键迁移到新前缀', () => {
+  const state = normalizeSourceState({
+    notes: {
+      'sys:plastic-memories:machine-prompt': {
+        type: 'system', title: '人设补充提示词', body: '先说结论。', original: '',
+        origin: { kind: 'custom', name: '自定义' },
+        meta: { section: 'plastic-memories:machine-prompt', manual: true, order: 10200 },
+      },
+      'sys:plastic-memories:custom:abc123': {
+        type: 'system', title: '自定义段', body: '正文', original: '',
+        origin: { kind: 'custom', name: '自定义' },
+        meta: { section: 'plastic-memories:custom:abc123', manual: true, order: 10201 },
+      },
+      'tool:read': {
+        type: 'tool', title: 'read', body: '读文件', original: '读文件',
+        origin: { kind: 'plugin', name: '内核' },
+        meta: { section: 'tool:read' },
+      },
+    },
+  })
+  assert.equal(state.notes['sys:dsh-note-it:machine-prompt'].meta.section, 'dsh-note-it:machine-prompt')
+  assert.equal(state.notes['sys:dsh-note-it:custom:abc123'].meta.section, 'dsh-note-it:custom:abc123')
+  assert.ok(state.notes['tool:read'], '宿主自己的段名不跟着插件改名')
+  assert.equal(state.notes['sys:plastic-memories:machine-prompt'], undefined, '旧键不再留下')
+})
+
+test('旧整节键迁移到首段：开关保留，后续段落新建', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:规则': {
+        type: 'instructions', title: '规则', body: text, original: text,
+        origin: { kind: 'custom', name: '自定义' }, enabled: false,
+        meta: { path, index: 0, scope: 'project' },
+      },
+    },
+  })
+  const parts = splitInstructionText(text)
+  const result = mergeSourceNotes(state, parts.map((part) => ({
+    key: 'ins:c:/w/agents.md#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: { path, scope: 'project', index: part.index, section: part.section, sectionBody: part.sectionBody, sectionStart: part.sectionStart },
+  })))
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].body, '# 规则\n\n第一段。\n\n')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].original, '# 规则\n\n第一段。\n\n')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].defaultEnabled, false, '旧开关跟到首段')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].enabled, false, '旧开关跟到首段')
+  assert.ok(state.notes['ins:c:/w/agents.md#' + parts[1].keyTag], '第二段新建了便签')
   assert.equal(result.created.length, 1)
-  assert.equal(result.duplicates.length, 1)
-  assert.equal(result.duplicates[0].reason, 'content')
+})
+
+test('旧停用整节前插入同名异文节，停用状态仍跟原节', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldBody = '# Old\n\n旧正文\n\n'
+  const other = '# Other\n\n其他\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:old': {
+        type: 'instructions', title: 'Old', body: oldBody, original: oldBody,
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
+        meta: { path, index: 0, scope: 'project' },
+      },
+      'ins:c:/w/agents.md#1:other': {
+        type: 'instructions', title: 'Other', body: other, original: other,
+        origin: { kind: 'custom', name: '自定义' }, enabled: true,
+        meta: { path, index: 1, scope: 'project' },
+      },
+    },
+  })
+  const text = '# Old\n\n新插入的同名节\n\n' + oldBody + other
+  const parts = splitInstructionText(text)
+  mergeSourceNotes(state, parts.map((part) => ({
+    key: 'ins:c:/w/agents.md#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: { path, scope: 'project', index: part.index, section: part.section, sectionBody: part.sectionBody, sectionStart: part.sectionStart },
+  })))
+  const original = Object.values(state.notes).find((note) => note.title === 'Old' && note.original === oldBody)
+  assert.ok(original, '原节便签还在')
+  assert.equal(original.defaultEnabled, false, '停用状态跟原节')
+  assert.equal(original.body, oldBody, '原节正文没有被新节顶掉')
+  const inserted = Object.values(state.notes).find((note) => note.body.includes('新插入的同名节'))
+  assert.ok(inserted, '新节要有自己的便签')
+  assert.notEqual(inserted.defaultEnabled, false, '新节不能被旧停用状态连坐')
+})
+
+test('改写 A 为 B 后磁盘前面又插入 B，改写仍绑在原来的 A 上', () => {
+  const path = 'C:/w/AGENTS.md'
+  const original = '# A\n\nA正文\n\n'
+  const edited = '# A\n\nB正文\n\n'
+  const text = '# A\n\nB正文\n\n' + original
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:a': {
+        type: 'instructions', title: 'A', body: edited, original,
+        origin: { kind: 'custom', name: '自定义' }, enabled: true,
+        meta: { path, index: 0, scope: 'project' },
+      },
+    },
+  })
+  const out = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, 'm1')[0].text
+  assert.equal(out.includes('A正文'), false, '原 A 的磁盘正文不能再发一遍')
+  assert.equal((out.match(/B正文/g) || []).length, 2, '新插入的 B 和改写后的原 A 各一次')
+})
+
+
+test('旧整节改写过：keepSections 让整节保持一张，不拆也不重复注入', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const edited = '# 规则\n\n第一段（改过）。\n\n第二段。\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:规则': {
+        type: 'instructions', title: '规则', body: edited, original: text,
+        origin: { kind: 'custom', name: '自定义' }, enabled: true,
+        meta: { path, index: 0, scope: 'project' },
+      },
+    },
+  })
+  const parts = splitInstructionText(text, { keepSections: [text] })
+  assert.equal(parts.length, 1)
+  const result = mergeSourceNotes(state, [{
+    key: 'ins:c:/w/agents.md#' + parts[0].keyTag,
+    type: 'instructions',
+    title: parts[0].title,
+    body: parts[0].body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: { path, scope: 'project', index: parts[0].index },
+  }])
+  assert.equal(result.created.length, 0)
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].body, edited, '改写保留')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:规则'].original, text)
+  const out = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, 'm1')[0].text
+  assert.equal((out.match(/第二段。/g) || []).length, 1, '改写和磁盘段落不能各发一次')
+  assert.ok(out.includes('第一段（改过）。'))
+})
+
+test('段落便签的 spans 指向各自段落', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n\n第三段。\n'
+  const { state } = paragraphState(text, path)
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, '')
+  const rendered = renderSourceInstructions(files, state, '')
+  assert.equal(rendered.spans.length, 3)
+  assert.deepEqual(
+    rendered.spans.map((span) => rendered.text.slice(span.start, span.end).trimEnd()),
+    ['# 规则\n\n第一段。', '第二段。', '第三段。'],
+  )
 })
 
 test('重新扫描保留改写、开关与删除标记，不生成重复便签', () => {
@@ -187,6 +541,24 @@ test('系统提示词：关闭即移除，旧改写不再进入装配，complete
   assert.deepEqual(completeOnly.sections.map((section) => section.text), ['C'], 'complete 段时整轮不改')
 })
 
+test('已确认的空基线会把旧系统段标成缺失，未拿到基线时不会误标', () => {
+  const state = normalizeSourceState({
+    notes: {
+      'sys:a': { type: 'system', title: 'a', body: 'A', original: 'A', origin: { kind: 'kernel', name: '内核' }, enabled: true, meta: { section: 'a' } },
+    },
+  })
+  const unknown = listSourceNotes(state, { baseSections: [] }).notes.find((note) => note.key === 'sys:a')
+  assert.equal(unknown.missing, false, '没拿到基线不能把系统段误判成消失')
+  const confirmedEmpty = listSourceNotes(state, { baseSections: [], baseKnown: true }).notes.find((note) => note.key === 'sys:a')
+  assert.equal(confirmedEmpty.missing, true, '确认一段都没有时旧系统段必须缺失')
+  assert.equal(confirmedEmpty.used, false, '缺失的旧系统段不能再显示已使用')
+  // 另一个会话空基线扫描写下的共享 missing，不能污染当前仍有该段的会话。
+  state.notes['sys:a'].missing = true
+  const presentAgain = listSourceNotes(state, { baseSections: [{ name: 'a' }], baseKnown: true }).notes.find((note) => note.key === 'sys:a')
+  assert.equal(presentAgain.missing, false, '当前会话有该段时不能被别的会话的扫描标记污染')
+  assert.equal(presentAgain.used, true)
+})
+
 test('工作区指令：关闭一节、改写一节，渲染结果保留其他节', () => {
   const parts = splitInstructionText(agentText)
   const state = normalizeSourceState({
@@ -247,17 +619,17 @@ test('旧库内核段被插件名污染：基线修回内核，改写后旗标�
         title: 'deployment:persona-prefix',
         body: '被本插件改写的正文',
         original: '内核原文',
-        origin: { kind: 'plugin', name: 'deepseek-plastic-memories', detail: 'D:/plugins/pm' },
+        origin: { kind: 'plugin', name: 'dsh-note-it', detail: 'D:/plugins/pm' },
         enabled: true,
         meta: { section: 'deployment:persona-prefix' },
       },
     },
   })
-  const listed = listSourceNotes(state, { selfName: 'deepseek-plastic-memories' })
+  const listed = listSourceNotes(state, { selfName: 'dsh-note-it' })
   const row = listed.notes[0]
   assert.equal(row.baseOrigin.kind, 'kernel')
   assert.equal(row.origin.kind, 'plugin')
-  assert.equal(row.origin.name, 'deepseek-plastic-memories')
+  assert.equal(row.origin.name, 'dsh-note-it')
   assert.equal(row.locked, true)
   assert.equal(row.deletable, false)
   assert.equal(listed.counts.unused, 0)
@@ -271,14 +643,14 @@ test('2.3.2 早期把污染名写进 baseOrigin 时也能修回内核', () => {
         title: 'deployment:persona-prefix',
         body: '被改写的正文',
         original: '内核原文',
-        origin: { kind: 'plugin', name: 'deepseek-plastic-memories', detail: 'D:/plugins/pm' },
-        baseOrigin: { kind: 'plugin', name: 'deepseek-plastic-memories', detail: 'D:/plugins/pm' },
+        origin: { kind: 'plugin', name: 'dsh-note-it', detail: 'D:/plugins/pm' },
+        baseOrigin: { kind: 'plugin', name: 'dsh-note-it', detail: 'D:/plugins/pm' },
         enabled: true,
         meta: { section: 'deployment:persona-prefix' },
       },
     },
   })
-  const row = listSourceNotes(state, { selfName: 'deepseek-plastic-memories' }).notes[0]
+  const row = listSourceNotes(state, { selfName: 'dsh-note-it' }).notes[0]
   assert.equal(row.baseOrigin.kind, 'kernel')
   assert.equal(row.locked, true)
   assert.equal(row.deletable, false)
@@ -293,13 +665,13 @@ test('基线已被污染但 origin 已扫回内核时，仍按内核锁住', () 
         body: '被改写的正文',
         original: '内核原文',
         origin: { kind: 'kernel', name: 'dsh-system-prompt', detail: '@deepseek-ai/dsh-system-prompt' },
-        baseOrigin: { kind: 'plugin', name: 'deepseek-plastic-memories', detail: 'D:/plugins/pm' },
+        baseOrigin: { kind: 'plugin', name: 'dsh-note-it', detail: 'D:/plugins/pm' },
         enabled: true,
         meta: { section: 'deployment:persona-prefix' },
       },
     },
   })
-  const row = listSourceNotes(state, { selfName: 'deepseek-plastic-memories' }).notes[0]
+  const row = listSourceNotes(state, { selfName: 'dsh-note-it' }).notes[0]
   assert.equal(row.baseOrigin.kind, 'kernel')
   assert.equal(row.locked, true)
   assert.equal(row.deletable, false)
@@ -313,15 +685,15 @@ test('真实第三方插件提供的 sys: 段不会被误判为内核', () => {
         title: 'deployment:persona-prefix',
         body: '第三方正文',
         original: '第三方正文',
-        origin: { kind: 'plugin', name: 'deepseek-plastic-memories-exporter', detail: 'D:/plugins/exporter' },
+        origin: { kind: 'plugin', name: 'dsh-note-it-exporter', detail: 'D:/plugins/exporter' },
         enabled: true,
         meta: { section: 'deployment:persona-prefix' },
       },
     },
   })
-  const row = listSourceNotes(state, { selfName: 'deepseek-plastic-memories' }).notes[0]
+  const row = listSourceNotes(state, { selfName: 'dsh-note-it' }).notes[0]
   assert.equal(row.baseOrigin.kind, 'plugin')
-  assert.equal(row.baseOrigin.name, 'deepseek-plastic-memories-exporter')
+  assert.equal(row.baseOrigin.name, 'dsh-note-it-exporter')
   assert.equal(row.locked, false)
   assert.equal(row.deletable, false, '第三方系统段也只能禁用')
 })
@@ -459,7 +831,7 @@ test('文件从整篇变成有标题小节时，过期 #0:all 会被清掉并把
     notes: {
       [oldKey]: {
         type: 'instructions', title: '全文', body: '回答时先给结论。\n', original: '回答时先给结论。\n',
-        origin: { kind: 'custom', name: '自定义' }, enabled: true,
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
         meta: { path, index: 0, label: '我的总则', tagOrder: 2 },
       },
     },
@@ -480,6 +852,8 @@ test('文件从整篇变成有标题小节时，过期 #0:all 会被清掉并把
   assert.equal(state.notes[oldKey], undefined, '整篇快照不能继续留在项目页')
   assert.equal(state.notes['ins:c:/w/agents.md#0:preface'].meta.label, '我的总则', '用户改过的标签转给第一节')
   assert.equal(state.notes['ins:c:/w/agents.md#0:preface'].meta.tagOrder, 2, '拼接顺序也一起转')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:preface'].defaultEnabled, false, '整篇关闭状态也转给第一节')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:preface'].enabled, false, '整篇关闭状态也转给第一节')
 
   // 反方向：标题被删掉，文件又变回整篇；旧小节不能再以“当前未出现”留在项目页。
   mergeSourceNotes(state, [{
@@ -492,6 +866,38 @@ test('文件从整篇变成有标题小节时，过期 #0:all 会被清掉并把
   assert.equal(state.notes['ins:c:/w/agents.md#1:测试'], undefined, '旧小节不能残留')
 })
 
+test('真正的 # All 小节不会被当成 #0:all 整篇快照清掉', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# All\n\n正文\n'
+  const parts = splitInstructionText(text)
+  const state = normalizeSourceState(null)
+  mergeSourceNotes(state, parts.map((part) => ({
+    key: 'ins:c:/w/agents.md#' + part.keyTag,
+    type: 'instructions',
+    title: part.title,
+    body: part.body,
+    origin: { kind: 'custom', name: '自定义' },
+    meta: {
+      path, index: part.index, section: part.section, sectionTitle: part.sectionTitle,
+      sectionBody: part.sectionBody,
+      sectionStart: part.sectionStart, sectionTag: part.sectionTag, wholeSection: part.wholeSection, split: true,
+    },
+  })))
+  assert.ok(state.notes['ins:c:/w/agents.md#0:all'], '真实标题要保留')
+  assert.equal(state.notes['ins:c:/w/agents.md#0:all'].body, '# All\n\n正文\n')
+})
+
+
+test('预演缓存恢复的是原始段，不是过滤后的最终文本', () => {
+  const store = createSourceStore({ file: join(tmpdir(), 'pm-restore-' + Math.random() + '.json') })
+  store.capture({ sections: [{ name: 'kept', text: 'A', order: 0 }, { name: 'closed', text: 'B', order: 1 }] }, 's1')
+  const raw = store.sections('s1')
+  store.capture({ sections: [{ name: 'other', text: 'C', order: 0 }] }, 's1')
+  store.restoreBase(raw, 's1')
+  assert.deepEqual(store.sections('s1'), raw, '恢复原始段后，被关闭的段仍然在基线里')
+  store.restoreBase([], 's1')
+  assert.deepEqual(store.sections('s1'), [], '空装配也要能覆盖旧基线，不能回退到上一次')
+})
 
 test('旧人设只搬一次，且搬入后不能被恢复原文抹掉', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'pm-machine-once-'))
@@ -1205,7 +1611,7 @@ test('没有改写时也给原生 AGENTS.md 消息补区间，实发视图能逐
   }
   const out = override.rewrite(baseline, { sessionId: 's-native', files })
   assert.equal(out.messages[0].content[0].text, rendered.text, '正文一个字符都不改')
-  const spans = out.messages[0].source?.plasticMemories?.instructionSpans
+  const spans = out.messages[0].source?.noteIt?.instructionSpans
   assert.ok(Array.isArray(spans) && spans.length === 1, '只补区间')
   assert.equal(rendered.text.slice(spans[0].start, spans[0].end).trimEnd(), '# 规则\n\n原文')
 })
@@ -1234,7 +1640,7 @@ test('工作区指令覆盖：基线替换一次，改动后补一条替代消�
   assert.match(first.messages[0].content[0].text, /便签版本/)
   assert.match(first.messages[0].content[0].text, /temporary replacement/)
   const framed = first.messages[0]
-  const framedSpans = framed.source?.plasticMemories?.instructionSpans
+  const framedSpans = framed.source?.noteIt?.instructionSpans
   assert.ok(Array.isArray(framedSpans) && framedSpans.length === 1, '替代消息带上便签区间')
   assert.equal(framed.content[0].text.slice(framedSpans[0].start, framedSpans[0].end), '# 规则\n\n便签版本',
     '区间按包装后的正文偏移，能准确切出这一节')
@@ -1262,4 +1668,243 @@ test('工作区指令渲染失败带 failed 与原因，调用方不会把它当
   assert.equal(result.failed, true)
   assert.equal(result.text, '')
   assert.match(result.error, /来源库损坏/)
+})
+
+test('旧 #0:all 撞上真正的 # All 时，新小节继承标签与关闭状态', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldKey = 'ins:c:/w/agents.md#0:all'
+  const state = normalizeSourceState({
+    notes: {
+      [oldKey]: {
+        type: 'instructions', title: '全文', body: '总则。\n', original: '总则。\n',
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
+        meta: { path, index: 0, label: '我的总则', tagOrder: 2 },
+      },
+    },
+  })
+  const parts = splitInstructionText('# All\n\n正文\n')
+  mergeSourceNotes(state, discoveredParts(parts, path))
+  assert.equal(state.notes[oldKey].title, 'All')
+  assert.equal(state.notes[oldKey].body, '# All\n\n正文\n')
+  assert.equal(state.notes[oldKey].meta.label, '我的总则')
+  assert.equal(state.notes[oldKey].meta.tagOrder, 2)
+  assert.equal(state.notes[oldKey].defaultEnabled, false)
+  assert.equal(state.notes[oldKey].enabled, false)
+  assert.equal(Object.keys(state.notes).some((key) => key.includes('~aggregate')), false, '旧快照已清掉')
+})
+
+test('改写普通第一段不会把整节锁死，后续段落仍参与扫描', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const { state, parts } = paragraphState(text, path)
+  const firstKey = 'ins:c:/w/agents.md#' + parts[0].keyTag
+  state.notes[firstKey].body = '# 规则\n\n改写第一段。\n'
+  assert.deepEqual(keepSectionsOf(Object.values(state.notes)), [], '普通第一段改写不能生成整节锚点')
+
+  const again = splitInstructionText(text, { keepSections: keepSectionsOf(Object.values(state.notes)) })
+  assert.equal(again.length, 2, '仍按标题 + 正文段落切，不锁整节')
+  const result = mergeSourceNotes(state, discoveredParts(again, path))
+  assert.equal(result.missing.length, 0, '后续段落不能因为第一段改写而缺失')
+  assert.equal(state.notes['ins:c:/w/agents.md#' + again[1].keyTag].missing, false)
+})
+
+test('旧整节便签停用后首次拆段，后续新段落一起保持停用', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:规则': {
+        type: 'instructions', title: '规则', body: text, original: text,
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
+        meta: { path, index: 0 },
+      },
+    },
+  })
+  const parts = splitInstructionText(text)
+  mergeSourceNotes(state, discoveredParts(parts, path))
+  const rows = Object.values(state.notes).filter((note) => note.type === 'instructions' && note.deleted !== true)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.every((note) => note.defaultEnabled === false), true, '整节关掉后两段都关')
+  assert.equal(rows.every((note) => note.enabled === false), true)
+})
+
+test('前面插入同名新节且首段同文时，停用状态留在旧节', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 壳\n\n共同第一段。\n\n旧第二段。\n'
+  const first = paragraphState(oldText, path)
+  const oldFirst = first.parts[0]
+  const oldKey = 'ins:c:/w/agents.md#' + oldFirst.keyTag
+  first.state.notes[oldKey].defaultEnabled = false
+  first.state.notes[oldKey].enabled = false
+
+  const newText = '# 壳\n\n共同第一段。\n\n新第二段。\n\n# 壳\n\n共同第一段。\n\n旧第二段。\n'
+  const parts = splitInstructionText(newText)
+  const result = mergeSourceNotes(first.state, discoveredParts(parts, path))
+  const rows = Object.values(first.state.notes).filter((note) => note.title === '壳' && note.deleted !== true)
+  assert.equal(rows.length, 2, '两节各一张')
+  const newSectionNote = rows.find((note) => note.meta.sectionTag === parts[0].sectionTag)
+  const oldSectionNote = rows.find((note) => note.meta.sectionTag === parts[2].sectionTag)
+  assert.equal(newSectionNote.defaultEnabled, true, '新节默认启用')
+  assert.equal(oldSectionNote.defaultEnabled, false, '旧节保持停用')
+  assert.equal(result.created.length, 2, '新节标题 + 新第二段各建一张')
+})
+
+test('删掉前一节后，后节同文段落的停用状态不串位', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 甲\n\n甲首段\n\nrepeat\n\n# 乙\n\n乙首段\n\nrepeat\n'
+  const first = paragraphState(oldText, path)
+  const oldRepeat = first.parts.find((part) => part.title === 'repeat' && part.section === 0)
+  const oldKey = 'ins:c:/w/agents.md#' + oldRepeat.keyTag
+  first.state.notes[oldKey].defaultEnabled = false
+  first.state.notes[oldKey].enabled = false
+
+  const newText = '# 乙\n\n乙首段\n\nrepeat\n'
+  const parts = splitInstructionText(newText)
+  const result = mergeSourceNotes(first.state, discoveredParts(parts, path))
+  const repeatRows = Object.values(first.state.notes).filter((note) => note.title === 'repeat' && note.deleted !== true)
+  assert.equal(repeatRows.length, 2, '被删节的便签保留墓碑，后节另有一张')
+  const alive = repeatRows.find((note) => !note.missing)
+  assert.equal(alive.defaultEnabled, true, '后节 repeat 仍是启用')
+  assert.equal(alive.enabled, true)
+  assert.equal(result.missing.includes(oldKey), true, '前节 repeat 标缺失')
+})
+
+test('两节同名同文改写后，磁盘前插同文小节不抢走改写', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 节\n\nA\n\n# 节\n\nA\n'
+  const first = paragraphState(oldText, path)
+  const edited = Object.values(first.state.notes).filter((note) => note.title === '节')
+  assert.equal(edited.length, 2)
+  for (const note of edited) note.body = 'B\n'
+
+  const newText = '# 节\n\nB\n\n# 节\n\nB\n\n# 节\n\nA\n\n# 节\n\nA\n'
+  const parts = splitInstructionText(newText)
+  mergeSourceNotes(first.state, discoveredParts(parts, path))
+  const alive = Object.values(first.state.notes).filter((note) => note.title === '节' && note.deleted !== true)
+  assert.equal(alive.length, 4, '两张改写 + 两张新 B')
+  assert.equal(alive.filter((note) => note.body === 'B\n' && note.original.trimEnd() === '# 节\n\nA').length, 2, '改写仍绑原 A')
+  assert.equal(alive.filter((note) => note.original.trimEnd() === '# 节\n\nB').length, 2, '新 B 各建一张')
+  assert.equal(alive.filter((note) => note.original.trimEnd() === '# 节\n\nA' && note.body.trimEnd() === '# 节\n\nA').length, 0, '原 A 不重发')
+})
+
+test('纯空白 CRLF 文件有历史便签时也按原字节返回', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = ' \r\n\r\n\t\r\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:old': {
+        type: 'instructions', title: '旧节', body: '# 旧节\n\n正文\n', original: '# 旧节\n\n正文\n',
+        origin: { kind: 'custom', name: '自定义' }, enabled: true, meta: { path, index: 0 },
+      },
+    },
+  })
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, '')
+  assert.equal(files[0].text, text, '逐字节相同')
+  assert.equal(files[0].assembled, true)
+})
+
+test('纯空白文件只有停用的手动便签时，也不拼成空串', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '\r\n  \r\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#manual': {
+        type: 'instructions', title: '手动', body: '手动内容\n', original: '手动内容\n',
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
+        meta: { path, index: 0, manual: true },
+      },
+    },
+  })
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text }], state, '')
+  assert.equal(files[0].text, text)
+})
+
+test('两节同名异文互换位置时，两张便签都算已认领、不标缺失', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# A\n\none\n\n# A\n\ntwo\n'
+  const first = paragraphState(oldText, path)
+  const newText = '# A\n\ntwo\n\n# A\n\none\n'
+  const parts = splitInstructionText(newText)
+  const result = mergeSourceNotes(first.state, discoveredParts(parts, path))
+  assert.equal(result.missing.length, 0)
+  const rows = Object.values(first.state.notes).filter((note) => note.title === 'A' && note.deleted !== true)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.some((note) => note.body.includes('one')), true)
+  assert.equal(rows.some((note) => note.body.includes('two')), true)
+})
+
+test('原文组数量不等时，新 B 不能把两张原 A 改写都抢走', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 节\n\nA\n\n# 节\n\nA\n'
+  const first = paragraphState(oldText, path)
+  for (const note of Object.values(first.state.notes)) {
+    if (note.title === '节') note.body = 'B\n'
+  }
+  const newText = '# 节\n\nB\n\n# 节\n\nB\n\n# 节\n\nA\n'
+  mergeSourceNotes(first.state, discoveredParts(splitInstructionText(newText), path))
+  const rows = Object.values(first.state.notes).filter((note) => note.title === '节' && note.deleted !== true && !note.missing)
+  assert.equal(rows.length, 3, '两张 B + 一张新 B')
+  assert.equal(rows.some((note) => note.body.trimEnd() === '# 节\n\nA'), false, '磁盘上的 A 不能被原样重发')
+})
+
+test('没有 sectionTag 的旧拆段库：第一段有改写但已有段落兄弟时不锁整节', () => {
+  const path = 'C:/w/AGENTS.md'
+  const text = '# 规则\n\n第一段。\n\n第二段。\n'
+  const { state, parts } = paragraphState(text, path)
+  for (const note of Object.values(state.notes)) {
+    delete note.meta.sectionTag
+    delete note.meta.wholeSection
+    delete note.meta.split
+  }
+  state.notes['ins:c:/w/agents.md#' + parts[0].keyTag].body = '# 规则\n\n改写第一段。\n'
+  assert.deepEqual(keepSectionsOf(Object.values(state.notes)), [], '有段落兄弟就按段落处理')
+})
+
+test('旧整节停用后磁盘改文再拆段，尾段仍然停用', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 规则\n\n旧第一段。\n\n旧第二段。\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:规则': {
+        type: 'instructions', title: '规则', body: oldText, original: oldText,
+        origin: { kind: 'custom', name: '自定义' }, defaultEnabled: false, enabled: false,
+        meta: { path, index: 0 },
+      },
+    },
+  })
+  const newText = '# 规则\n\n新第一段。\n\n新第二段。\n'
+  mergeSourceNotes(state, discoveredParts(splitInstructionText(newText), path))
+  const rows = Object.values(state.notes).filter((note) => note.type === 'instructions' && note.deleted !== true)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.every((note) => note.defaultEnabled === false), true)
+})
+
+test('旧整节墓碑复活时，新拆出的尾段不能被墓碑的停用状态拖住', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 规则\n\n旧第一段。\n\n旧第二段。\n'
+  const state = normalizeSourceState({
+    notes: {
+      'ins:c:/w/agents.md#0:规则': {
+        type: 'instructions', title: '规则', body: oldText, original: oldText,
+        origin: { kind: 'custom', name: '自定义' }, enabled: false, deleted: true,
+        meta: { path, index: 0 },
+      },
+    },
+  })
+  mergeSourceNotes(state, discoveredParts(splitInstructionText(oldText), path))
+  const rows = Object.values(state.notes).filter((note) => note.type === 'instructions' && note.deleted !== true)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.every((note) => note.defaultEnabled === true), true, '复活后两段都启用')
+})
+
+test('装配按节指纹认领同文段落，删前节后不会吞掉后节 repeat', () => {
+  const path = 'C:/w/AGENTS.md'
+  const oldText = '# 甲\n\n甲首段\n\nrepeat\n\n# 乙\n\n乙首段\n\nrepeat\n'
+  const { state, parts } = paragraphState(oldText, path)
+  const oldRepeat = parts.find((part) => part.title === 'repeat' && part.section === 0)
+  state.notes['ins:c:/w/agents.md#' + oldRepeat.keyTag].defaultEnabled = false
+  state.notes['ins:c:/w/agents.md#' + oldRepeat.keyTag].enabled = false
+  const newText = '# 乙\n\n乙首段\n\nrepeat\n'
+  const files = assembleInstructionFiles([{ path, display: 'AGENTS.md', exists: true, text: newText }], state, '')
+  assert.match(files[0].text, /repeat/)
 })

@@ -1,11 +1,11 @@
 ---
-name: plastic-memories-label
-description: 把选中的对话轮次收成短标签，作为「记忆 · 历史」页的索引；只被 deepseek-plastic-memories 的标签子会话读取。
+name: dsh-note-it-label
+description: 把选中的对话轮次收成短标签，作为「记忆 · 历史」页的索引；只被 dsh-note-it 的标签子会话读取。
 ---
 
 # 对话标签
 
-这个 skill 只有一处用途：给 `deepseek-plastic-memories` 的**标签子会话**提供指令。
+这个 skill 只有一处用途：给 `dsh-note-it` 的**标签子会话**提供指令。
 
 那个子会话是干净的：没有工具、没有技能目录、没有项目记忆、没有主会话的历史，
 它只收到本文件拼出来的一段话和用户选中的几轮对话。所以这里不写「调用哪个工具」，

@@ -22,8 +22,6 @@ test('an external edit is visible on the next inspection, with a new revision', 
   const root = await workspace()
   try {
     await writeProjectFile(root, FILES.config, emptyConfig())
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    await writeProjectFile(root, FILES.index, { schemaVersion: 1, generatedAt: 0, entries: [] })
 
     const before = await inspectProject(root)
     assert.equal(before.state, 'ok')
@@ -45,15 +43,13 @@ test('an external corruption turns the next inspection into damaged, not stale-o
   const root = await workspace()
   try {
     await writeProjectFile(root, FILES.config, emptyConfig())
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    await writeProjectFile(root, FILES.index, { schemaVersion: 1, generatedAt: 0, entries: [] })
     assert.equal((await inspectProject(root)).state, 'ok')
 
-    await writeFile(join(root, '.plame', 'notes.json'), '{ broken', 'utf8')
+    await writeFile(join(root, '.plame', 'config.json'), '{ broken', 'utf8')
 
     const after = await inspectProject(root)
     assert.equal(after.state, 'damaged', '外部损坏必须被识别，不能继续当正常')
-    assert.ok(after.problems.some((line) => line.includes('notes.json')))
+    assert.ok(after.problems.some((line) => line.includes('config.json')))
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -63,8 +59,9 @@ test('a deleted retired index file no longer damages the project', async () => {
   const root = await workspace()
   try {
     await writeProjectFile(root, FILES.config, emptyConfig())
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    await writeProjectFile(root, FILES.index, { schemaVersion: 1, generatedAt: 0, entries: [] })
+    // 旧版本留下的 notes.json / index.json 已退役：存在不参与校验，删掉也不该损坏。
+    await writeFile(join(root, '.plame', 'notes.json'), '{"schemaVersion":1,"notes":[]}', 'utf8')
+    await writeFile(join(root, '.plame', 'index.json'), '{"schemaVersion":1,"entries":[]}', 'utf8')
     assert.equal((await inspectProject(root)).state, 'ok')
 
     await rm(join(root, '.plame', 'index.json'))
@@ -82,7 +79,7 @@ test('a project directory created after being absent is picked up', async () => 
   try {
     assert.equal((await inspectProject(root)).state, 'absent')
     await mkdir(join(root, '.plame'), { recursive: true })
-    assert.equal((await inspectProject(root)).state, 'damaged', '空目录 = 缺 config.json 与 notes.json')
+    assert.equal((await inspectProject(root)).state, 'damaged', '空目录 = 缺 config.json')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

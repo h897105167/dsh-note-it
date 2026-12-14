@@ -1,0 +1,2013 @@
+{
+  "generatedAt": "2026-12-10T18:53:24.273Z",
+  "profiles": {
+    "web": "C:/Users/Administrator/.dsh/profiles/web/node_modules",
+    "desktop": "C:/Users/Administrator/.dsh/profiles/desktop/node_modules"
+  },
+  "plugins": [
+    {
+      "name": "dsh-note-it",
+      "version": "0.1.0",
+      "dir": "D:/Administrator/Documents/ChatGPT/dsh-plastic-memories",
+      "entries": [
+        "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\index.mjs",
+        "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\client.js",
+        "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\package.json"
+      ],
+      "hooks": [
+        "agent/created",
+        "agent/pre-step",
+        "agent/turn-stopping",
+        "plugin-manager/changed",
+        "session/event",
+        "system-prompt/assemble",
+        "tools/change"
+      ],
+      "injections": [
+        "skills,workingDirectory,llm,agents,tools,systemPrompt,agentPresets,agentDefaultModel",
+        "tools",
+        "webServer"
+      ],
+      "routes": [
+        "/note-it/generate",
+        "/note-it/generation",
+        "/note-it/group",
+        "/note-it/history",
+        "/note-it/label",
+        "/note-it/labels",
+        "/note-it/mode",
+        "/note-it/models",
+        "/note-it/move",
+        "/note-it/note",
+        "/note-it/payload",
+        "/note-it/probe",
+        "/note-it/project",
+        "/note-it/prompt",
+        "/note-it/prompt/section",
+        "/note-it/prompt/slice",
+        "/note-it/prompt/wire",
+        "/note-it/revision",
+        "/note-it/selfcheck",
+        "/note-it/skill",
+        "/note-it/snapshot",
+        "/note-it/sources"
+      ],
+      "tools": [
+        "project_note"
+      ],
+      "slots": [
+        "main",
+        "sidebar.panellist",
+        "sidebar.right.pane.tab"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\index.mjs",
+          "hooks": [
+            "agent/created",
+            "agent/pre-step",
+            "agent/turn-stopping",
+            "plugin-manager/changed",
+            "session/event",
+            "system-prompt/assemble",
+            "tools/change"
+          ],
+          "injections": [
+            "skills,workingDirectory,llm,agents,tools,systemPrompt,agentPresets,agentDefaultModel",
+            "tools",
+            "webServer"
+          ],
+          "routes": [
+            "/note-it/generate",
+            "/note-it/generation",
+            "/note-it/group",
+            "/note-it/history",
+            "/note-it/label",
+            "/note-it/labels",
+            "/note-it/mode",
+            "/note-it/models",
+            "/note-it/move",
+            "/note-it/note",
+            "/note-it/payload",
+            "/note-it/probe",
+            "/note-it/project",
+            "/note-it/prompt",
+            "/note-it/prompt/section",
+            "/note-it/prompt/slice",
+            "/note-it/prompt/wire",
+            "/note-it/revision",
+            "/note-it/selfcheck",
+            "/note-it/skill",
+            "/note-it/snapshot",
+            "/note-it/sources"
+          ],
+          "tools": [
+            "project_note"
+          ],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "main",
+            "sidebar.panellist",
+            "sidebar.right.pane.tab"
+          ],
+          "provides": []
+        },
+        {
+          "file": "D:\\Administrator\\Documents\\ChatGPT\\dsh-plastic-memories\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "pmtest"
+      ]
+    },
+    {
+      "name": "dsh-baton-host",
+      "version": "0.6.23",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\package.json"
+      ],
+      "hooks": [
+        "agent/error",
+        "agent/status",
+        "approval/request",
+        "goal/activation-changed",
+        "session/event",
+        "user-questions/request"
+      ],
+      "injections": [
+        "accountController",
+        "actionCards",
+        "agentDefaultModel",
+        "agentTeams",
+        "agents",
+        "goals",
+        "settings",
+        "webServer"
+      ],
+      "routes": [
+        "/dsh-baton/handover",
+        "/dsh-baton/status"
+      ],
+      "tools": [],
+      "slots": [
+        "plugins.bundle.activation",
+        "plugins.bundle.config"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\lib\\index.js",
+          "hooks": [
+            "agent/error",
+            "agent/status",
+            "approval/request",
+            "goal/activation-changed",
+            "session/event",
+            "user-questions/request"
+          ],
+          "injections": [
+            "accountController",
+            "actionCards",
+            "agentDefaultModel",
+            "agentTeams",
+            "agents",
+            "goals",
+            "settings",
+            "webServer"
+          ],
+          "routes": [
+            "/dsh-baton/handover",
+            "/dsh-baton/status"
+          ],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "plugins.bundle.activation",
+            "plugins.bundle.config"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-host\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-baton-mcp",
+      "version": "0.6.23",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-baton-mcp",
+      "entries": [],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-computer-use-win",
+      "version": "0.6.9",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\dsh-plugin.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\server.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\package.json"
+      ],
+      "hooks": [],
+      "injections": [
+        "agents",
+        "commands",
+        "configForms",
+        "remote,remote.commands",
+        "remote,remote.settings",
+        "sessionProjections",
+        "settings",
+        "settingsScope,connection,remote",
+        "tools",
+        "uiConversation",
+        "webServer"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.chat.commandview",
+        "conversation.chat.node",
+        "conversation.input.left",
+        "plugins.item",
+        "settings.plugin.item",
+        "settings.section",
+        "tool.call.toolview"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\dsh-plugin.mjs",
+          "hooks": [],
+          "injections": [
+            "agents",
+            "commands",
+            "sessionProjections",
+            "settings",
+            "tools",
+            "webServer"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\client.js",
+          "hooks": [],
+          "injections": [
+            "configForms",
+            "remote,remote.commands",
+            "remote,remote.settings",
+            "settingsScope,connection,remote",
+            "uiConversation"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.chat.commandview",
+            "conversation.chat.node",
+            "conversation.input.left",
+            "plugins.item",
+            "settings.plugin.item",
+            "settings.section",
+            "tool.call.toolview"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\mcp\\server.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-computer-use-win\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-flash-presets",
+      "version": "0.4.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\bundle.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\alias-plugin.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\core.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\package.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\delivery-gate.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\fl-bash-row.js"
+      ],
+      "hooks": [
+        "agent/created",
+        "agent/disposed",
+        "agent/pre-step",
+        "agent/turn-stopping",
+        "session/event",
+        "user-questions/request"
+      ],
+      "injections": [
+        "webServer,connection"
+      ],
+      "routes": [
+        "/api/flash-presets/core"
+      ],
+      "tools": [],
+      "slots": [
+        "conversation.input.left",
+        "settings.section",
+        "shell.overlay"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\bundle.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\index.js",
+          "hooks": [
+            "agent/created",
+            "agent/disposed",
+            "agent/pre-step",
+            "agent/turn-stopping",
+            "session/event",
+            "user-questions/request"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.input.left",
+            "settings.section",
+            "shell.overlay"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\alias-plugin.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\core.js",
+          "hooks": [],
+          "injections": [
+            "webServer,connection"
+          ],
+          "routes": [
+            "/api/flash-presets/core"
+          ],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\delivery-gate.js",
+          "hooks": [
+            "agent/disposed",
+            "agent/turn-stopping"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-flash-presets\\lib\\fl-bash-row.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web"
+      ]
+    },
+    {
+      "name": "dsh-free-search",
+      "version": "1.0.7",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\package.json"
+      ],
+      "hooks": [],
+      "injections": [
+        "commandUi",
+        "locale",
+        "sessionProjections",
+        "settings",
+        "sidebarRightTabs",
+        "systemPrompt",
+        "tools",
+        "webServer,settings",
+        "webStartup"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "main",
+        "plugins.bundle.config",
+        "plugins.row.config",
+        "sidebar.panellist",
+        "sidebar.right.pane.tab",
+        "sidebar.right.pane.tab.title"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\lib\\index.js",
+          "hooks": [],
+          "injections": [
+            "sessionProjections",
+            "settings",
+            "systemPrompt",
+            "tools",
+            "webServer,settings",
+            "webStartup"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\lib\\client.js",
+          "hooks": [],
+          "injections": [
+            "commandUi",
+            "locale",
+            "sidebarRightTabs"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "main",
+            "plugins.bundle.config",
+            "plugins.row.config",
+            "sidebar.panellist",
+            "sidebar.right.pane.tab",
+            "sidebar.right.pane.tab.title"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-free-search\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web"
+      ]
+    },
+    {
+      "name": "dsh-mobile",
+      "version": "0.9.15",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\index.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\package.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\index.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\locale\\en.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\locale\\zh.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\lib\\index.mjs"
+      ],
+      "hooks": [
+        "session/event"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.hero.workspace.directoryFlow",
+        "conversation.input.overlay",
+        "conversation.input.right",
+        "settings.general.item",
+        "sidebar.footer.action",
+        "sidebar.workspaces.directoryFlow"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\index.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.hero.workspace.directoryFlow",
+            "conversation.input.overlay",
+            "conversation.input.right",
+            "settings.general.item",
+            "sidebar.footer.action",
+            "sidebar.workspaces.directoryFlow"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\index.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\locale\\en.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\packages\\mobile-skill\\locale\\zh.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile\\lib\\index.mjs",
+          "hooks": [
+            "session/event"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web"
+      ]
+    },
+    {
+      "name": "dsh-mobile-funnel-win32-x64",
+      "version": "0.9.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-mobile-funnel-win32-x64",
+      "entries": [],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [],
+      "profiles": [
+        "web"
+      ]
+    },
+    {
+      "name": "dsh-taiwind",
+      "version": "0.3.6",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\package.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\icon.svg"
+      ],
+      "hooks": [
+        "webserver/index-inject"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\dist\\index.js",
+          "hooks": [
+            "webserver/index-inject"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-taiwind\\icon.svg",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\package.json"
+      ],
+      "hooks": [
+        "domain/changed",
+        "webserver/index-inject"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\dist\\index.js",
+          "hooks": [
+            "domain/changed",
+            "webserver/index-inject"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-archive",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\package.json"
+      ],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\dist\\index.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-archive\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-extension",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\package.json"
+      ],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\dist\\index.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-extension\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-model",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\package.json"
+      ],
+      "hooks": [
+        "webserver/index-inject"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\dist\\index.js",
+          "hooks": [
+            "webserver/index-inject"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-model\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-notification",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\package.json"
+      ],
+      "hooks": [
+        "session/event"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\dist\\index.js",
+          "hooks": [
+            "session/event"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-notification\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-remote",
+      "version": "0.6.7",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\package.json"
+      ],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\dist\\index.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-remote\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-tauri-ui",
+      "version": "1.0.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\dist\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\dist\\client.cjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\package.json"
+      ],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\dist\\index.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\dist\\client.cjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dsh-tauri-ui\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "dshmarket",
+      "version": "1.87.1",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\lib\\update-api-v1.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\client\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\cordis.patch.yml",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\package.json"
+      ],
+      "hooks": [
+        "command/executed",
+        "theme/change"
+      ],
+      "injections": [
+        "actionCards",
+        "commands",
+        "connection,connection.authentication",
+        "layout",
+        "pluginChanges",
+        "pluginNavigation",
+        "settingsScope",
+        "webServer,loader"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.chat.commandview",
+        "main",
+        "plugins.add.actions",
+        "plugins.bundle.config",
+        "plugins.detail.section",
+        "plugins.tab",
+        "settings.plugin.item",
+        "settings.plugins.tab",
+        "settings.section",
+        "settings.section.icon",
+        "shell.overlay",
+        "sidebar.panellist"
+      ],
+      "provides": [
+        "market"
+      ],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\lib\\index.js",
+          "hooks": [],
+          "injections": [
+            "actionCards",
+            "commands",
+            "connection,connection.authentication",
+            "webServer,loader"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\lib\\update-api-v1.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\client\\client.js",
+          "hooks": [
+            "command/executed",
+            "theme/change"
+          ],
+          "injections": [
+            "actionCards",
+            "layout",
+            "pluginChanges",
+            "pluginNavigation",
+            "settingsScope"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.chat.commandview",
+            "main",
+            "plugins.add.actions",
+            "plugins.bundle.config",
+            "plugins.detail.section",
+            "plugins.tab",
+            "settings.plugin.item",
+            "settings.plugins.tab",
+            "settings.section",
+            "settings.section.icon",
+            "shell.overlay",
+            "sidebar.panellist"
+          ],
+          "provides": [
+            "market"
+          ]
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\cordis.patch.yml",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\web\\node_modules\\dshmarket\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "web",
+        "desktop"
+      ]
+    },
+    {
+      "name": "@wenaixi/dsh-superpower",
+      "version": "8.1.4",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\lib\\superpowers.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\package.json"
+      ],
+      "hooks": [
+        "app-boot/config-reload",
+        "loader/volatile-update",
+        "skills/change"
+      ],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "plugins.bundle.config"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\lib\\superpowers.js",
+          "hooks": [
+            "app-boot/config-reload",
+            "loader/volatile-update",
+            "skills/change"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "plugins.bundle.config"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\@wenaixi\\dsh-superpower\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-better-sidebar",
+      "version": "0.33.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\icon.svg",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\package.json"
+      ],
+      "hooks": [
+        "agent/assistant-stream",
+        "session/event"
+      ],
+      "injections": [
+        "chatFileMentions",
+        "connection.authentication",
+        "settings",
+        "sidebarRight",
+        "sidebarRightTabs",
+        "sidebarRightTabs,sidebarRight",
+        "sidebarRightTabs,sidebarRight,uiWorkspace,layout,slots"
+      ],
+      "routes": [
+        "/sidebar/api",
+        "/sidebar/archive",
+        "/sidebar/bundle",
+        "/sidebar/file",
+        "/sidebar/html",
+        "/sidebar/sidechat-image",
+        "/sidebar/upload",
+        "/sidebar/write"
+      ],
+      "tools": [],
+      "slots": [
+        "conversation.session.header.utilities",
+        "settings.section",
+        "settings.section.icon",
+        "shell.overlay",
+        "sidebar.right.pane.tab",
+        "sidebar.right.pane.tab.title",
+        "sidebar.right.tab.guide"
+      ],
+      "provides": [
+        "betterSidebar"
+      ],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\lib\\index.js",
+          "hooks": [
+            "agent/assistant-stream",
+            "session/event"
+          ],
+          "injections": [
+            "connection.authentication",
+            "settings"
+          ],
+          "routes": [
+            "/sidebar/api",
+            "/sidebar/archive",
+            "/sidebar/bundle",
+            "/sidebar/file",
+            "/sidebar/html",
+            "/sidebar/sidechat-image",
+            "/sidebar/upload",
+            "/sidebar/write"
+          ],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\lib\\client.js",
+          "hooks": [],
+          "injections": [
+            "chatFileMentions",
+            "sidebarRight",
+            "sidebarRightTabs",
+            "sidebarRightTabs,sidebarRight",
+            "sidebarRightTabs,sidebarRight,uiWorkspace,layout,slots"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.session.header.utilities",
+            "settings.section",
+            "settings.section.icon",
+            "shell.overlay",
+            "sidebar.right.pane.tab",
+            "sidebar.right.pane.tab.title",
+            "sidebar.right.tab.guide"
+          ],
+          "provides": [
+            "betterSidebar"
+          ]
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\icon.svg",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-better-sidebar\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-compaction-weave",
+      "version": "0.8.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\bundle-index.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\bundle-engine.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\package.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\command-compact.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\index.js"
+      ],
+      "hooks": [
+        "agent/post-step",
+        "agent/pre-step",
+        "agent/request-error",
+        "agent/status",
+        "compaction/summary-error",
+        "connection/request",
+        "internal/config",
+        "session/disposed",
+        "session/event"
+      ],
+      "injections": [
+        "attachments",
+        "tools"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.input.dock",
+        "plugins.detail.section",
+        "settings.section"
+      ],
+      "provides": [
+        "compaction",
+        "compactionWeaveTransactions"
+      ],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\bundle-index.mjs",
+          "hooks": [
+            "connection/request",
+            "internal/config",
+            "session/disposed",
+            "session/event"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": [
+            "compactionWeaveTransactions"
+          ]
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.input.dock",
+            "plugins.detail.section",
+            "settings.section"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\bundle-engine.mjs",
+          "hooks": [
+            "agent/post-step",
+            "agent/pre-step",
+            "agent/request-error",
+            "agent/status",
+            "compaction/summary-error",
+            "session/disposed",
+            "session/event"
+          ],
+          "injections": [
+            "attachments",
+            "tools"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": [
+            "compaction"
+          ]
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\command-compact.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-compaction-weave\\lib\\index.js",
+          "hooks": [
+            "internal/config",
+            "session/disposed",
+            "session/event"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": [
+            "compactionWeaveTransactions"
+          ]
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-context",
+      "version": "0.90.1",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\package.json"
+      ],
+      "hooks": [],
+      "injections": [],
+      "routes": [],
+      "tools": [],
+      "slots": [],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\lib\\index.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-context\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-deep-ptc-mode",
+      "version": "2.7.3",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\index.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\executor.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\terminal.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\jobs-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\ask-user.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\guard.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\tool-compatibility.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\tool-overrides.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\preset-compat.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\skill-context.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\environment.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\lab.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\bundled-skills.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\skill-manager.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\project-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\question-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\deep-sleep-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\brief-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\virtual-dsh-tool.mjs",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\package.json",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\creative-tool.mjs"
+      ],
+      "hooks": [
+        "agent/pre-step",
+        "loader/volatile-update",
+        "system-prompt/assemble",
+        "tools/change"
+      ],
+      "injections": [
+        "settings",
+        "skills",
+        "systemPrompt",
+        "webServer"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.chat.node",
+        "conversation.input.dock",
+        "conversation.session.header.actions",
+        "conversation.view",
+        "plugins.item",
+        "settings.section",
+        "settings.section.icon",
+        "sidebar.right.pane.tab",
+        "sidebar.right.pane.tab.title"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\index.mjs",
+          "hooks": [
+            "loader/volatile-update"
+          ],
+          "injections": [
+            "settings",
+            "systemPrompt",
+            "webServer"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\executor.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\terminal.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\jobs-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\ask-user.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\guard.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\tool-compatibility.mjs",
+          "hooks": [
+            "system-prompt/assemble"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\tool-overrides.mjs",
+          "hooks": [
+            "tools/change"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\preset-compat.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\skill-context.mjs",
+          "hooks": [
+            "agent/pre-step"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\environment.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\lab.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\bundled-skills.mjs",
+          "hooks": [],
+          "injections": [
+            "skills"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\skill-manager.mjs",
+          "hooks": [
+            "agent/pre-step"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\project-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\question-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\deep-sleep-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\brief-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\virtual-dsh-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\client.js",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.chat.node",
+            "conversation.input.dock",
+            "conversation.session.header.actions",
+            "conversation.view",
+            "plugins.item",
+            "settings.section",
+            "settings.section.icon",
+            "sidebar.right.pane.tab",
+            "sidebar.right.pane.tab.title"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-deep-ptc-mode\\lib\\creative-tool.mjs",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-rewind-plugin",
+      "version": "0.26.0",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\package.json"
+      ],
+      "hooks": [
+        "agent/created",
+        "agent/pre-step",
+        "connection/reset"
+      ],
+      "injections": [
+        "connection",
+        "fs,workingDirectory",
+        "settings"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "plugins.bundle.config"
+      ],
+      "provides": [
+        "dshRewind"
+      ],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\lib\\index.js",
+          "hooks": [
+            "agent/created",
+            "agent/pre-step"
+          ],
+          "injections": [
+            "connection",
+            "fs,workingDirectory",
+            "settings"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\lib\\client.js",
+          "hooks": [
+            "connection/reset"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "plugins.bundle.config"
+          ],
+          "provides": [
+            "dshRewind"
+          ]
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-rewind-plugin\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    },
+    {
+      "name": "dsh-session-manager",
+      "version": "0.7.13",
+      "dir": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager",
+      "entries": [
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\lib\\index.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\lib\\client.js",
+        "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\package.json"
+      ],
+      "hooks": [
+        "locale/change",
+        "session/created",
+        "theme/change"
+      ],
+      "injections": [
+        "settingsScope"
+      ],
+      "routes": [],
+      "tools": [],
+      "slots": [
+        "conversation.session.header.actions",
+        "plugins.bundle.config",
+        "settings.plugin.item",
+        "sidebar.footer.action"
+      ],
+      "provides": [],
+      "perFile": [
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\lib\\index.js",
+          "hooks": [
+            "session/created"
+          ],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\lib\\client.js",
+          "hooks": [
+            "locale/change",
+            "theme/change"
+          ],
+          "injections": [
+            "settingsScope"
+          ],
+          "routes": [],
+          "tools": [],
+          "slots": [
+            "conversation.session.header.actions",
+            "plugins.bundle.config",
+            "settings.plugin.item",
+            "sidebar.footer.action"
+          ],
+          "provides": []
+        },
+        {
+          "file": "C:\\Users\\Administrator\\.dsh\\profiles\\desktop\\node_modules\\dsh-session-manager\\package.json",
+          "hooks": [],
+          "injections": [],
+          "routes": [],
+          "tools": [],
+          "slots": [],
+          "provides": []
+        }
+      ],
+      "profiles": [
+        "desktop"
+      ]
+    }
+  ]
+}

@@ -13,7 +13,7 @@ import { createToolOverride } from '../lib/tool-override.mjs'
  * @returns {{ agent: object, store: object, ctx: object, calls: object }}
  */
 function harness({ base, disabled = new Set(), ptc = false }) {
-  const calls = { restrict: [], register: [], disposed: false, provider: null, included: 0 }
+  const calls = { restrict: [], register: [], disposed: false, provider: null, included: 0, nativeProvider: null, nativeIncluded: 0 }
   const root = ptc ? {
     bindings() { return [] },
     renderSdk() { return '' },
@@ -31,6 +31,11 @@ function harness({ base, disabled = new Set(), ptc = false }) {
     },
     register(tool) {
       calls.register.push(tool.name)
+      return () => { calls.disposed = true }
+    },
+    include(provider) {
+      calls.nativeProvider = provider
+      calls.nativeIncluded += 1
       return () => { calls.disposed = true }
     },
   }
@@ -62,8 +67,30 @@ test('project_note joins the same agent shadow as a native tool', () => {
 
   override.refresh(agent, 'flash-lean-ptc-v3')
 
-  assert.deepEqual(calls.register, ['project_note'])
+  assert.deepEqual(calls.register, [])
+  assert.equal(calls.nativeIncluded, 1)
+  assert.deepEqual(calls.nativeProvider.getAll(agent).map((tool) => tool.name), ['project_note'])
   assert.deepEqual(calls.restrict, [])
+})
+
+test('the native project_note disappears as soon as the project gate closes', () => {
+  let enabled = true
+  const projectNote = { name: 'project_note' }
+  const { agent, store, ctx, calls } = harness({ base: [{ name: 'run_code' }] })
+  const override = createToolOverride({
+    ctx,
+    store,
+    extraTools: () => enabled ? [projectNote] : [],
+  })
+
+  override.refresh(agent, 'flash-lean-ptc-v3')
+  assert.deepEqual(calls.nativeProvider.getAll(agent).map((tool) => tool.name), ['project_note'])
+
+  // 外部关掉项目后不会走到 refresh：工具表是在 pre-step 之前抓的，provider
+  // 必须在每次 getAll 时自己看开关。
+  enabled = false
+  assert.deepEqual(calls.nativeProvider.getAll(agent), [])
+  assert.equal(calls.nativeProvider.get('project_note', agent), undefined)
 })
 
 test('a disabled project_note stays denied and is not registered', () => {
@@ -110,4 +137,15 @@ test('PTC binding provider hides a disabled project_note per agent', () => {
 
   assert.equal(calls.provider.getAll(agent).length, 0)
   assert.equal(calls.provider.get('project_note', agent), undefined)
+})
+
+test('PTC binding provider does not expose project_note without a scope', () => {
+  const projectNote = { name: 'project_note', resident: true }
+  const { agent, store, ctx, calls } = harness({ base: [{ name: 'run_code' }], ptc: true })
+  const override = createToolOverride({ ctx, store, extraTools: () => [projectNote] })
+
+  override.refresh(agent, 'flash-lean-ptc-v3')
+
+  assert.deepEqual(calls.provider.getAll(undefined), [], '无作用域枚举不能漏出自工具')
+  assert.equal(calls.provider.get('project_note', undefined), undefined)
 })

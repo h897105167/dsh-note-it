@@ -5,7 +5,7 @@ import {
   POLICIES, addMode, combineNotes, createNote, deleteMode, deleteNote, dissolveGroup,
   enabledNoteIds, emptyState, findMode, findNote, groupEnabled, normalizeState,
   renameGroup, renameMode, removeFromGroup, resolveMode, setActiveMode, setDefaultMode,
-  setGroupEnabled, setNoteEnabled, setSkillEnabled, skillReport, updateNote,
+  setGroupEnabled, setNoteEnabled, setSkillEnabled, skillReport, pruneSkillSwitches, updateNote,
 } from '../lib/model.mjs'
 
 test('a fresh state has exactly one mode and it is the default', () => {
@@ -223,6 +223,30 @@ test('a stored switch for an uninstalled skill is reported as missing', () => {
   assert.deepEqual(report.missing, ['removed-skill'])
 })
 
+test('pruning drops confirmed missing skill switches from every mode', () => {
+  const state = emptyState({ now: 1 })
+  const first = state.modes[0]
+  setSkillEnabled(state, first.id, 'kept', true, 2)
+  setSkillEnabled(state, first.id, 'gone-skill', true, 3)
+  const second = addMode(state, '第二个', 4, ['kept', 'another'])
+  setSkillEnabled(state, second.id, 'gone-skill', true, 5)
+
+  const removed = pruneSkillSwitches(state, ['kept', 'another'], ['gone-skill'])
+  assert.deepEqual(removed, ['gone-skill', 'gone-skill'])
+  assert.equal(first.skills['gone-skill'], undefined)
+  assert.equal(second.skills['gone-skill'], undefined)
+  assert.equal(first.skills.kept, true, '装着的技能不能跟着被删')
+  assert.equal(second.skills.another, true)
+})
+
+test('pruning without a confirmed list removes nothing', () => {
+  const state = emptyState({ now: 1 })
+  const mode = state.modes[0]
+  setSkillEnabled(state, mode.id, 'removed-skill', true, 2)
+  assert.deepEqual(pruneSkillSwitches(state, ['kept'], []), [])
+  assert.equal(mode.skills['removed-skill'], true, '扫描不完整时必须原样保留')
+})
+
 test('normalizing a broken file repairs pointers and drops ghost switches', () => {
   const raw = {
     schemaVersion: 99,
@@ -241,6 +265,64 @@ test('normalizing a broken file repairs pointers and drops ghost switches', () =
   assert.deepEqual(state.groups[0].members, ['n1'])
   assert.equal(state.modes[0].noteEnabled.ghost, undefined)
   assert.ok(repairs.length > 0)
+})
+
+test('v3 session targets migrate to the newest selection for the same workspace repo', () => {
+  const raw = {
+    schemaVersion: 3,
+    workspaces: {
+      'C:/w': {
+        projectEnabled: true,
+        github: { repo: 'acme/widgets' },
+        targets: {
+          oldest: { repo: 'acme/widgets', numbers: [1], updatedAt: 10 },
+          newest: { repo: 'ACME/widgets', numbers: [2, 2, 6], updatedAt: 20 },
+          newestInvalid: { repo: 'acme/widgets', numbers: [true, [1]], updatedAt: 99 },
+          otherRepo: { repo: 'acme/other', numbers: [3], updatedAt: 30 },
+        },
+      },
+    },
+  }
+  const { state, repairs } = normalizeState(raw, { now: 50 })
+  assert.deepEqual(state.workspaces['C:/w'].target, {
+    repo: 'acme/widgets', numbers: [2, 6], updatedAt: 20,
+  })
+  assert.equal(state.workspaces['C:/w'].targets, undefined, '旧会话字典不留在新状态里')
+  assert.ok(repairs.some((line) => line.includes('migrated from session newest')), '迁移来源可追溯')
+})
+
+test('a target timestamp tie is broken by session id, not object order', () => {
+  const raw = {
+    schemaVersion: 3,
+    workspaces: {
+      'C:/w': {
+        github: { repo: 'acme/widgets' },
+        targets: {
+          b: { repo: 'acme/widgets', numbers: [8], updatedAt: 40 },
+          a: { repo: 'acme/widgets', numbers: [7], updatedAt: 40 },
+        },
+      },
+    },
+  }
+  const { state } = normalizeState(raw, { now: 50 })
+  assert.deepEqual(state.workspaces['C:/w'].target.numbers, [7], '并列时固定取 sessionId 较小的记录')
+})
+
+test('an explicit workspace target field wins over stale session targets', () => {
+  const raw = {
+    schemaVersion: 4,
+    workspaces: {
+      'C:/w': {
+        github: { repo: 'acme/widgets' },
+        target: null,
+        targets: {
+          stale: { repo: 'acme/widgets', numbers: [9], updatedAt: 99 },
+        },
+      },
+    },
+  }
+  const { state } = normalizeState(raw, { now: 50 })
+  assert.equal(state.workspaces['C:/w'].target, null, '用户清空后不能被旧字典复活')
 })
 
 test('normalizing a file with no usable mode recreates the initial mode', () => {

@@ -14,7 +14,13 @@ import { createSkillGate } from '../lib/skill-gate.mjs'
 
 const require_ = createRequire(import.meta.url)
 function loadCordis() {
-  for (const candidate of [process.env.DSH_CORDIS_PATH, 'D:/Apps/DSH-Standalone/app/node_modules/@deepseek-ai/cordis']) {
+  const candidates = [
+    process.env.DSH_CORDIS_PATH,
+    'D:/Apps/DSH-Standalone/app/node_modules/@deepseek-ai/cordis',
+    // 本机全局安装的 DSH：测试不要求用户再准备一份 Cordis。
+    `${process.env.APPDATA ?? ''}/npm/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/cordis`,
+  ]
+  for (const candidate of candidates) {
     if (typeof candidate !== 'string' || candidate === '') continue
     try { return require_(require_.resolve(candidate + '/package.json').replace(/package\.json$/, 'lib/index.js')) } catch { /* next */ }
   }
@@ -160,4 +166,131 @@ test('dispose releases only the providers this gate registered', contextTests, a
   await new Promise((r) => setTimeout(r, 40))
   // B's gate is still installed, so the catalog still shows B's restriction.
   assert.deepEqual(await visible(ctx), ['brainstorming'])
+})
+
+test('enabled skills stay owned by the outer provider; only disabled names are shadowed', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: { brainstorming: true } })
+  await gate.refresh({ ctx: ctx.isolate('a7'), session: { id: 's9' } })
+
+  const rows = await ctx.skills.list({ scope: true })
+  const enabled = rows.find((row) => row.name === 'brainstorming')
+  const disabled = rows.find((row) => row.name === 'writing-plans')
+  assert.equal(enabled?.provider, 'filesystem', 'an enabled skill must keep the provider that owns its body')
+  assert.equal(disabled?.provider, 'dsh-note-it-gate', 'a disabled skill is owned by the shadow row')
+  // 按名加载走外层 provider：门控不再提供「放行行」，也就不会有自递归或丢 scope。
+  const loaded = await ctx.skills.get('brainstorming', { scope: true })
+  assert.equal(loaded?.body, 'body of brainstorming')
+})
+
+test('toggling after installation changes the very next catalog read', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const table = { brainstorming: true, 'writing-plans': true }
+  const gate = gateFor(ctx, { id: 'm', table })
+  await gate.refresh({ ctx: ctx.isolate('a8'), session: { id: 's10' } })
+  assert.deepEqual(await visible(ctx), ['brainstorming', 'writing-plans'])
+
+  delete table['writing-plans']
+  await gate.resample()
+  assert.deepEqual(await visible(ctx), ['brainstorming'], 'the disabled name must disappear immediately')
+
+  table.brainstorming = false
+  await gate.resample()
+  assert.deepEqual(await visible(ctx), [], 'disabling the last skill leaves an empty catalog')
+  assert.equal(await callable(ctx, 'brainstorming'), false)
+})
+
+test('a late sample never overwrites a newer one', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: {} })
+  await gate.refresh({ ctx: ctx.isolate('a10'), session: { id: 's12' } })
+
+  const original = ctx.skills.list.bind(ctx.skills)
+  let call = 0
+  ctx.skills.list = async (view) => {
+    if (view?.noteItSample !== true) return original(view)
+    call += 1
+    const mine = call
+    await new Promise((resolve) => setTimeout(resolve, mine === 1 ? 40 : 0))
+    // 先发的那次看到两行，后发的只看到一行；后发的结果必须获胜。
+    return mine === 1 ? OUTER : [OUTER[0]]
+  }
+  await Promise.all([gate.resample(), gate.resample()])
+  // 旧样本若覆盖新样本，两行都会被遮蔽；新样本只遮蔽 brainstorming，
+  // writing-plans 不在样本里，只能由外层目录露出。
+  assert.deepEqual(await visible(ctx), ['writing-plans'])
+})
+
+test('disposing the gate stops any later refresh from registering', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: {} })
+  const agent = { ctx: ctx.isolate('a11'), session: { id: 's13' } }
+  gate.dispose()
+  await gate.refresh(agent)
+  assert.equal(await callable(ctx, 'brainstorming'), true, '卸载后不能再装门控')
+})
+
+test('a failed registration is rolled back so refresh can retry', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: {} })
+  const agent = { ctx: ctx.isolate('a12'), session: { id: 's14' } }
+  let fail = true
+  const original = agent.ctx.skills.registerProvider.bind(agent.ctx.skills)
+  agent.ctx.skills.registerProvider = (factory) => {
+    if (fail) {
+      fail = false
+      throw new Error('registry not ready')
+    }
+    return original(factory)
+  }
+
+  await gate.refresh(agent)
+  assert.equal(await callable(ctx, 'brainstorming'), true, '注册失败时不能留下空转的占位')
+  await gate.refresh(agent)
+  assert.equal(await callable(ctx, 'brainstorming'), false, '下一次 refresh 必须真的重试')
+})
+
+test('a failed resample keeps the previous shadow sample instead of failing open', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: {} })
+  await gate.refresh({ ctx: ctx.isolate('a9'), session: { id: 's11' } })
+  assert.deepEqual(await visible(ctx), [])
+
+  // 宿主读取目录偶发失败时，样本不能被清空：清空后门控产不出遮蔽候选，
+  // 被禁用的技能会重新出现，开关又变成「没反应」。
+  const original = ctx.skills.list.bind(ctx.skills)
+  let failed = false
+  ctx.skills.list = async (view) => {
+    if (view?.noteItSample === true && !failed) {
+      failed = true
+      throw new Error('sample exploded')
+    }
+    return original(view)
+  }
+  await gate.resample()
+  assert.equal(failed, true, 'the failure path must actually be exercised')
+  assert.deepEqual(await visible(ctx), [], 'the old sample still shadows both skills')
+})
+
+test('a persistent sample failure retries in the background without crashing', contextTests, async () => {
+  const ctx = await buildHost(OUTER)
+  const gate = gateFor(ctx, { id: 'm', table: {} })
+  await gate.refresh({ ctx: ctx.isolate('a13'), session: { id: 's15' } })
+
+  const original = ctx.skills.list.bind(ctx.skills)
+  let failing = 3
+  ctx.skills.list = async (view) => {
+    if (view?.noteItSample === true && failing > 0) {
+      failing -= 1
+      throw new Error('host is busy')
+    }
+    return original(view)
+  }
+  await gate.resample()
+  // 首采 + 立即补采都失败，定时器接棒；若回调里的 resample 不是可用绑定，
+  // 这里会抛未捕获的 ReferenceError，测试直接失败。
+  await new Promise((resolve) => setTimeout(resolve, 950))
+  assert.equal(failing, 0, 'the timer must have retried')
+  assert.deepEqual(await visible(ctx), [], 'a recovered sample still shadows both skills')
+  gate.dispose()
 })

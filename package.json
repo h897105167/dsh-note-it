@@ -1,16 +1,16 @@
 {
-  "name": "deepseek-plastic-memories",
+  "name": "dsh-note-it",
   "version": "0.1.0",
-  "description": "DeepSeek Harness 的便签式记忆插件：记忆预设、系统 / 项目上下文透视、完整报文与发送前预演。",
+  "description": "DSH-NOTE-IT：便签式上下文、系统 / 工作区上下文透视、完整报文与发送前预演，并可从 GitHub 仓库勾选 issue 作为本轮目标。",
   "license": "Apache-2.0",
   "author": "h897105167",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/h897105167/deepseek-plastic-memories.git"
+    "url": "git+https://github.com/h897105167/dsh-note-it.git"
   },
-  "homepage": "https://github.com/h897105167/deepseek-plastic-memories#readme",
+  "homepage": "https://github.com/h897105167/dsh-note-it#readme",
   "bugs": {
-    "url": "https://github.com/h897105167/deepseek-plastic-memories/issues"
+    "url": "https://github.com/h897105167/dsh-note-it/issues"
   },
   "keywords": [
     "deepseek-harness",
@@ -19,7 +19,8 @@
     "memory",
     "notes",
     "context",
-    "plastic-memories"
+    "github-issues",
+    "note"
   ],
   "type": "module",
   "main": "index.mjs",

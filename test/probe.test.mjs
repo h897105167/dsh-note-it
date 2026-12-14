@@ -75,7 +75,7 @@ test('探测基线没置空时，不把 token 对照当成上游注入证据', a
         text: '我的系统提示词说我是内部助手。',
         usage: { inputTokens: 30, outputTokens: 2 },
         evidence: {
-          preset: 'plastic-memories-probe',
+          preset: 'dsh-note-it-probe',
           systemText: 'You are an AI agent.',
           systemSections: [{ name: 'harness:identity', chars: 22, preview: 'You are an AI agent.' }],
           tools: [], toolCount: 0, messageCount: 2, provider: 'fake', model: 'fake-1',
@@ -109,7 +109,7 @@ test('探测配置落盘，新的控制面能读回；运行结果带判定与�
         text: '没有',
         usage: { inputTokens: 30, outputTokens: 2 },
         evidence: {
-          preset: 'plastic-memories-probe', systemText: '', systemSections: [],
+          preset: 'dsh-note-it-probe', systemText: '', systemSections: [],
           tools: [], toolCount: 0, messageCount: 2, provider: 'fake', model: 'fake-1',
           blank: true, blankError: '',
         },

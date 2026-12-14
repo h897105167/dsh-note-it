@@ -18,11 +18,11 @@ test('归属扫描跳过本插件自己，内核段不会被记成插件提供',
     await writeFile(join(pkg, 'index.mjs'), 'export const section = "deployment:persona-prefix"\n')
 
     const home = join(root, 'home')
-    const selfDir = join(home, 'profiles', 'default', 'node_modules', 'deepseek-plastic-memories')
+    const selfDir = join(home, 'profiles', 'default', 'node_modules', 'dsh-note-it')
     const other = join(home, 'profiles', 'default', 'node_modules', 'demo-plugin')
     await mkdir(selfDir, { recursive: true })
     await mkdir(other, { recursive: true })
-    for (const [dir, name] of [[selfDir, 'deepseek-plastic-memories'], [other, 'demo-plugin']]) {
+    for (const [dir, name] of [[selfDir, 'dsh-note-it'], [other, 'demo-plugin']]) {
       await writeFile(join(dir, 'package.json'), JSON.stringify({ name }))
       await writeFile(join(dir, 'index.mjs'), 'export const section = "deployment:persona-prefix"\n')
     }
@@ -30,7 +30,7 @@ test('归属扫描跳过本插件自己，内核段不会被记成插件提供',
 
     const result = await scanOwnership({ kernelRoot: kernel, selfDir })
     const owners = result.sections['deployment:persona-prefix'] || []
-    assert.equal(owners.some((entry) => entry.name === 'deepseek-plastic-memories'), false)
+    assert.equal(owners.some((entry) => entry.name === 'dsh-note-it'), false)
     assert.equal(owners.some((entry) => entry.kind === 'kernel'), true)
     assert.equal(owners.some((entry) => entry.name === 'demo-plugin'), true)
   } finally {

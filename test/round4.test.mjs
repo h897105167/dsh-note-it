@@ -58,7 +58,7 @@ test('空收件箱不装饰历史消息，只装饰本轮新输入', () => {
   const out = decorateIncomingUser({ kind: 'enter', messages: [old, fresh] }, { messages: [fresh] }, decoration)
   assert.equal(out.messages[0].content[0].text, '上一轮', '历史不动')
   assert.equal(out.messages[1].content[0].text, '前\n\n这一轮\n\n后', '只装饰本轮输入')
-  assert.equal(out.messages[1].source.plasticMemories.decorated, true)
+  assert.equal(out.messages[1].source.noteIt.decorated, true)
 
   const retry = decorateIncomingUser({ kind: 'enter', messages: out.messages }, { messages: [out.messages[1]] }, decoration)
   assert.equal(retry.messages[1].content[0].text, '前\n\n这一轮\n\n后', '重试不再套一层')

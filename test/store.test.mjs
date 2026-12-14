@@ -4,13 +4,13 @@ import { mkdtemp, readFile, readdir, rm, writeFile, symlink, mkdir } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { createNote, emptyState, resolveMode } from '../lib/model.mjs'
+import { createNote, emptyState, resolveMode, SCHEMA_VERSION } from '../lib/model.mjs'
 import {
-  ConflictError, CorruptError, loadState, mutateState, readSideFile, revisionOf, statePath, writeSideFile,
+  ConflictError, CorruptError, acquireLock, loadState, mutateState, readSideFile, revisionOf, statePath, upgradeState, writeSideFile,
 } from '../lib/store.mjs'
 import {
   FILES, PathEscapeError, ProjectConflictError, containedPath, emptyConfig, inspectProject, isInside,
-  preserveCorrupt, projectDir, projectFilePath, removeProject, validateConfig, validateIndex, validateNotes,
+  preserveCorrupt, projectDir, projectFilePath, removeProject, validateConfig,
   writeProjectFile,
 } from '../lib/project.mjs'
 
@@ -136,9 +136,10 @@ test('an absent project directory reports absent', async () => {
 test('a complete project directory reports ok', async () => {
   const root = await tempDir()
   try {
+    // v3 只剩 config.json；旧的 notes.json / index.json 不再参与校验。
     await writeProjectFile(root, FILES.config, emptyConfig())
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    await writeProjectFile(root, FILES.index, { schemaVersion: 1, generatedAt: 0, entries: [] })
+    await writeFile(join(root, '.plame', 'notes.json'), '{legacy', 'utf8')
+    await writeFile(join(root, '.plame', 'index.json'), '{legacy', 'utf8')
     const status = await inspectProject(root)
     assert.equal(status.state, 'ok', status.problems.join('|'))
   } finally {
@@ -149,8 +150,8 @@ test('a complete project directory reports ok', async () => {
 test('a missing file inside a project directory counts as damaged', async () => {
   const root = await tempDir()
   try {
-    await writeProjectFile(root, FILES.config, emptyConfig())
-    // 只写了 config，没有 notes 与 index。
+    await mkdir(join(root, '.plame'), { recursive: true })
+    // 只有空目录，没有 config.json。
     const status = await inspectProject(root)
     assert.equal(status.state, 'damaged')
     assert.ok(status.problems.some((line) => line.includes('缺少文件')))
@@ -163,8 +164,6 @@ test('a wrong schema version is damaged, not silently ok', async () => {
   const root = await tempDir()
   try {
     await writeProjectFile(root, FILES.config, { ...emptyConfig(), schemaVersion: 99 })
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    await writeProjectFile(root, FILES.index, { schemaVersion: 1, generatedAt: 0, entries: [] })
     const status = await inspectProject(root)
     assert.equal(status.state, 'damaged')
     assert.ok(status.problems.some((line) => line.includes('schemaVersion')))
@@ -177,10 +176,10 @@ test('a corrupt file keeps its original bytes on disk', async () => {
   const root = await tempDir()
   try {
     await mkdir(join(root, '.plame'), { recursive: true })
-    await writeFile(join(root, '.plame', 'notes.json'), '{broken', 'utf8')
+    await writeFile(join(root, '.plame', 'config.json'), '{broken', 'utf8')
     const status = await inspectProject(root)
     assert.equal(status.state, 'damaged')
-    assert.equal(await readFile(join(root, '.plame', 'notes.json'), 'utf8'), '{broken', '原件未被改写')
+    assert.equal(await readFile(join(root, '.plame', 'config.json'), 'utf8'), '{broken', '原件未被改写')
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -190,11 +189,11 @@ test('preserveCorrupt keeps a copy and moves the bad file aside', async () => {
   const root = await tempDir()
   try {
     await mkdir(join(root, '.plame'), { recursive: true })
-    await writeFile(join(root, '.plame', 'notes.json'), '{broken', 'utf8')
-    const backup = await preserveCorrupt(root, 'notes.json', 12345)
+    await writeFile(join(root, '.plame', 'config.json'), '{broken', 'utf8')
+    const backup = await preserveCorrupt(root, 'config.json', 12345)
     assert.ok(backup !== null)
     assert.equal(await readFile(join(root, '.plame', backup), 'utf8'), '{broken')
-    await assert.rejects(() => readFile(join(root, '.plame', 'notes.json'), 'utf8'))
+    await assert.rejects(() => readFile(join(root, '.plame', 'config.json'), 'utf8'))
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -264,38 +263,131 @@ test('project file paths stay inside the workspace', async () => {
   }
 })
 
-test('note validation keeps policy, version and code references', () => {
-  const { notes, problems } = validateNotes({
-    schemaVersion: 1,
-    notes: [
-      { id: 'a', kind: 'goal', title: 'T', body: 'B', policy: 'step', version: 4, refs: [{ path: 'src/a.mjs', line: 3 }] },
-      { id: 'a', title: 'dup', body: 'x' },
-      { id: 'c', title: '', body: '' },
-    ],
-  })
-  assert.equal(notes.length, 1)
-  assert.equal(notes[0].policy, 'step', '注入时机不能被丢掉')
-  assert.equal(notes[0].version, 4, '版本不能被丢掉')
-  assert.equal(notes[0].refs.length, 1, '代码引用不能被丢掉')
-  assert.ok(problems.some((line) => line.includes('重复')))
-})
-
 test('config validation flags wrong types', () => {
   const { problems } = validateConfig({ schemaVersion: 1, boundModeId: 5, skillsOverride: 'yes', skills: 'nope' })
   assert.ok(problems.length >= 3)
 })
 
-test('index validation keeps relative paths and symbols', () => {
-  const { index, problems } = validateIndex({
-    schemaVersion: 1,
-    generatedAt: 5,
-    entries: [{ path: 'src/a.mjs', revision: 'r', bytes: 3, symbols: [{ symbol: 'f', line: 2, path: 'src/a.mjs' }] }],
-  })
-  assert.equal(problems.length, 0)
-  assert.equal(index.entries[0].symbols[0].line, 2)
-})
-
 test('a bound mode that no longer exists falls back at resolution', () => {
   const state = emptyState({ now: 1 })
   assert.equal(resolveMode(state, 'gone').id, state.defaultModeId)
+})
+
+test('a future schema is refused instead of being silently downgraded on write', async () => {
+  const dir = await tempDir()
+  try {
+    const path = statePath(dir)
+    await mkdir(dir, { recursive: true })
+    const future = JSON.stringify({ ...emptyState({ now: 1 }), schemaVersion: SCHEMA_VERSION + 1 }, null, 2)
+    await writeFile(path, future, 'utf8')
+    await assert.rejects(() => loadState(path), /更新版本的插件/)
+    await assert.rejects(() => upgradeState(path), /更新版本的插件/)
+    assert.equal(await readFile(path, 'utf8'), future, '未来版本的文件必须一个字节都不动')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('an explicit non-numeric schema version is refused, not treated as legacy', async () => {
+  const dir = await tempDir()
+  try {
+    const path = statePath(dir)
+    await mkdir(dir, { recursive: true })
+    const weird = JSON.stringify({ ...emptyState({ now: 1 }), schemaVersion: '4' }, null, 2)
+    await writeFile(path, weird, 'utf8')
+    await assert.rejects(() => loadState(path), /schemaVersion 非法/)
+    await assert.rejects(() => upgradeState(path), /schemaVersion 非法/)
+    assert.equal(await readFile(path, 'utf8'), weird, '非法版本的文件不能被改写')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a v2 store is backed up before the locked schema upgrade', async () => {
+  const dir = await tempDir()
+  try {
+    const legacy = { ...emptyState({ now: 1 }), schemaVersion: 2, legacyField: 'must survive in the backup' }
+    const path = statePath(dir)
+    await mkdir(dir, { recursive: true })
+    await writeFile(path, JSON.stringify(legacy, null, 2), 'utf8')
+
+    const loaded = await upgradeState(path, { now: 12345 })
+    assert.equal(loaded.upgradedFrom, 2)
+    assert.equal(loaded.state.schemaVersion, SCHEMA_VERSION)
+    assert.equal(loaded.state.legacyField, undefined, '归一化后的状态不再带未知字段')
+    assert.equal(loaded.revision, revisionOf(await readFile(path, 'utf8')), 'revision 必须对应升级后的文件')
+
+    const backup = await readFile(loaded.backupPath, 'utf8')
+    assert.match(loaded.backupPath, /\.v2\.backup-12345$/)
+    assert.match(backup, /must survive in the backup/, '备份保留原始字节')
+    assert.equal(JSON.parse(backup).schemaVersion, 2)
+
+    const again = await upgradeState(path, { now: 22222 })
+    assert.equal(again.upgradedFrom, undefined, '已经是当前 schema，不再重复备份')
+    assert.deepEqual((await readdir(dir)).filter((name) => name.includes('.backup-')), ['memories.json.v2.backup-12345'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+test('a v3 store is backed up before migrating session targets to the workspace', async () => {
+  const dir = await tempDir()
+  try {
+    const legacy = {
+      ...emptyState({ now: 1 }),
+      schemaVersion: 3,
+      workspaces: {
+        'C:/w': {
+          projectEnabled: true,
+          github: { repo: 'acme/widgets' },
+          targets: {
+            old: { repo: 'acme/widgets', numbers: [1], updatedAt: 10 },
+            latest: { repo: 'acme/widgets', numbers: [2], updatedAt: 20 },
+          },
+        },
+      },
+    }
+    const path = statePath(dir)
+    await mkdir(dir, { recursive: true })
+    await writeFile(path, JSON.stringify(legacy, null, 2), 'utf8')
+
+    const loaded = await upgradeState(path, { now: 12345 })
+    assert.equal(loaded.upgradedFrom, 3)
+    assert.equal(loaded.state.schemaVersion, SCHEMA_VERSION)
+    assert.deepEqual(loaded.state.workspaces['C:/w'].target, {
+      repo: 'acme/widgets', numbers: [2], updatedAt: 20,
+    })
+    assert.match(loaded.backupPath, /\.v3\.backup-12345$/)
+    const backup = await readFile(loaded.backupPath, 'utf8')
+    assert.equal(JSON.parse(backup).schemaVersion, 3)
+    assert.ok(backup.includes('"old"'), '备份保留会话字典原文')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+test('a lock left behind is not reclaimed automatically', async () => {
+  const dir = await tempDir()
+  const lock = join(dir, 'memories.json.lock')
+  try {
+    await writeFile(lock, 'dead-holder', 'utf8')
+    await assert.rejects(
+      () => acquireLock(lock, { timeoutMs: 80, staleMs: 1 }),
+      /memory store is locked/,
+    )
+    assert.equal(await readFile(lock, 'utf8'), 'dead-holder', '回收窗口不原子，必须让调用方失败并保留原锁')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('a lock holder only releases the lock it still owns', async () => {
+  const dir = await tempDir()
+  const lock = join(dir, 'memories.json.lock')
+  try {
+    const release = await acquireLock(lock, { timeoutMs: 100, staleMs: 60000 })
+    await writeFile(lock, 'someone-else', 'utf8')
+    await release()
+    assert.equal(await readFile(lock, 'utf8'), 'someone-else', '不能删掉别人的锁')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })

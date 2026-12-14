@@ -1,0 +1,31 @@
+# DSH 插件宿主接缝静态扫描
+
+生成时间：2026-12-10T18:53:24.273Z
+扫描方式：对每个插件入口（package.json main/exports/dsh.client 与常见入口）做正则提取，只读不执行。
+
+| 插件 | 版本 | 事件 | 注入服务 | 路由 | 工具 | 客户端插槽 | 提供服务 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| dsh-note-it | 0.1.0 | `agent/created`<br>`agent/pre-step`<br>`agent/turn-stopping`<br>`plugin-manager/changed`<br>`session/event`<br>`system-prompt/assemble`<br>`tools/change` | `skills,workingDirectory,llm,agents,tools,systemPrompt,agentPresets,agentDefaultModel`<br>`tools`<br>`webServer` | `/note-it/generate`<br>`/note-it/generation`<br>`/note-it/group`<br>`/note-it/history`<br>`/note-it/label`<br>`/note-it/labels`<br>`/note-it/mode`<br>`/note-it/models`<br>`/note-it/move`<br>`/note-it/note`<br>`/note-it/payload`<br>`/note-it/probe`<br>`/note-it/project`<br>`/note-it/prompt`<br>`/note-it/prompt/section`<br>`/note-it/prompt/slice`<br>`/note-it/prompt/wire`<br>`/note-it/revision`<br>`/note-it/selfcheck`<br>`/note-it/skill`<br>`/note-it/snapshot`<br>`/note-it/sources` | `project_note` | `main`<br>`sidebar.panellist`<br>`sidebar.right.pane.tab` | — |
+| dsh-baton-host（web/desktop） | 0.6.23 | `agent/error`<br>`agent/status`<br>`approval/request`<br>`goal/activation-changed`<br>`session/event`<br>`user-questions/request` | `accountController`<br>`actionCards`<br>`agentDefaultModel`<br>`agentTeams`<br>`agents`<br>`goals`<br>`settings`<br>`webServer` | `/dsh-baton/handover`<br>`/dsh-baton/status` | — | `plugins.bundle.activation`<br>`plugins.bundle.config` | — |
+| dsh-baton-mcp（web/desktop） | 0.6.23 | — | — | — | — | — | — |
+| dsh-computer-use-win（web/desktop） | 0.6.9 | — | `agents`<br>`commands`<br>`configForms`<br>`remote,remote.commands`<br>`remote,remote.settings`<br>`sessionProjections`<br>`settings`<br>`settingsScope,connection,remote`<br>`tools`<br>`uiConversation`<br>`webServer` | — | — | `conversation.chat.commandview`<br>`conversation.chat.node`<br>`conversation.input.left`<br>`plugins.item`<br>`settings.plugin.item`<br>`settings.section`<br>`tool.call.toolview` | — |
+| dsh-flash-presets | 0.4.0 | `agent/created`<br>`agent/disposed`<br>`agent/pre-step`<br>`agent/turn-stopping`<br>`session/event`<br>`user-questions/request` | `webServer,connection` | `/api/flash-presets/core` | — | `conversation.input.left`<br>`settings.section`<br>`shell.overlay` | — |
+| dsh-free-search | 1.0.7 | — | `commandUi`<br>`locale`<br>`sessionProjections`<br>`settings`<br>`sidebarRightTabs`<br>`systemPrompt`<br>`tools`<br>`webServer,settings`<br>`webStartup` | — | — | `main`<br>`plugins.bundle.config`<br>`plugins.row.config`<br>`sidebar.panellist`<br>`sidebar.right.pane.tab`<br>`sidebar.right.pane.tab.title` | — |
+| dsh-mobile | 0.9.15 | `session/event` | — | — | — | `conversation.hero.workspace.directoryFlow`<br>`conversation.input.overlay`<br>`conversation.input.right`<br>`settings.general.item`<br>`sidebar.footer.action`<br>`sidebar.workspaces.directoryFlow` | — |
+| dsh-mobile-funnel-win32-x64 | 0.9.0 | — | — | — | — | — | — |
+| dsh-taiwind（web/desktop） | 0.3.6 | `webserver/index-inject` | — | — | — | — | — |
+| dsh-tauri（web/desktop） | 1.0.0 | `domain/changed`<br>`webserver/index-inject` | — | — | — | — | — |
+| dsh-tauri-archive（web/desktop） | 1.0.0 | — | — | — | — | — | — |
+| dsh-tauri-extension（web/desktop） | 1.0.0 | — | — | — | — | — | — |
+| dsh-tauri-model（web/desktop） | 1.0.0 | `webserver/index-inject` | — | — | — | — | — |
+| dsh-tauri-notification（web/desktop） | 1.0.0 | `session/event` | — | — | — | — | — |
+| dsh-tauri-remote（web/desktop） | 0.6.7 | — | — | — | — | — | — |
+| dsh-tauri-ui（web/desktop） | 1.0.0 | — | — | — | — | — | — |
+| dshmarket（web/desktop） | 1.87.1 | `command/executed`<br>`theme/change` | `actionCards`<br>`commands`<br>`connection,connection.authentication`<br>`layout`<br>`pluginChanges`<br>`pluginNavigation`<br>`settingsScope`<br>`webServer,loader` | — | — | `conversation.chat.commandview`<br>`main`<br>`plugins.add.actions`<br>`plugins.bundle.config`<br>`plugins.detail.section`<br>`plugins.tab`<br>`settings.plugin.item`<br>`settings.plugins.tab`<br>`settings.section`<br>`settings.section.icon`<br>`shell.overlay`<br>`sidebar.panellist` | `market` |
+| @wenaixi/dsh-superpower | 8.1.4 | `app-boot/config-reload`<br>`loader/volatile-update`<br>`skills/change` | — | — | — | `plugins.bundle.config` | — |
+| dsh-better-sidebar | 0.33.0 | `agent/assistant-stream`<br>`session/event` | `chatFileMentions`<br>`connection.authentication`<br>`settings`<br>`sidebarRight`<br>`sidebarRightTabs`<br>`sidebarRightTabs,sidebarRight`<br>`sidebarRightTabs,sidebarRight,uiWorkspace,layout,slots` | `/sidebar/api`<br>`/sidebar/archive`<br>`/sidebar/bundle`<br>`/sidebar/file`<br>`/sidebar/html`<br>`/sidebar/sidechat-image`<br>`/sidebar/upload`<br>`/sidebar/write` | — | `conversation.session.header.utilities`<br>`settings.section`<br>`settings.section.icon`<br>`shell.overlay`<br>`sidebar.right.pane.tab`<br>`sidebar.right.pane.tab.title`<br>`sidebar.right.tab.guide` | `betterSidebar` |
+| dsh-compaction-weave | 0.8.0 | `agent/post-step`<br>`agent/pre-step`<br>`agent/request-error`<br>`agent/status`<br>`compaction/summary-error`<br>`connection/request`<br>`internal/config`<br>`session/disposed`<br>`session/event` | `attachments`<br>`tools` | — | — | `conversation.input.dock`<br>`plugins.detail.section`<br>`settings.section` | `compaction`<br>`compactionWeaveTransactions` |
+| dsh-context | 0.90.1 | — | — | — | — | — | — |
+| dsh-deep-ptc-mode | 2.7.3 | `agent/pre-step`<br>`loader/volatile-update`<br>`system-prompt/assemble`<br>`tools/change` | `settings`<br>`skills`<br>`systemPrompt`<br>`webServer` | — | — | `conversation.chat.node`<br>`conversation.input.dock`<br>`conversation.session.header.actions`<br>`conversation.view`<br>`plugins.item`<br>`settings.section`<br>`settings.section.icon`<br>`sidebar.right.pane.tab`<br>`sidebar.right.pane.tab.title` | — |
+| dsh-rewind-plugin | 0.26.0 | `agent/created`<br>`agent/pre-step`<br>`connection/reset` | `connection`<br>`fs,workingDirectory`<br>`settings` | — | — | `plugins.bundle.config` | `dshRewind` |
+| dsh-session-manager | 0.7.13 | `locale/change`<br>`session/created`<br>`theme/change` | `settingsScope` | — | — | `conversation.session.header.actions`<br>`plugins.bundle.config`<br>`settings.plugin.item`<br>`sidebar.footer.action` | — |

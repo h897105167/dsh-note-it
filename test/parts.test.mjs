@@ -55,11 +55,11 @@ test('a republished catalog replaces its text but keeps its place', () => {
 test('指令基线被替代后，lastSeq 能指出谁才是当前生效的一份', () => {
   const parts = collectParts([
     message(2, 'agent-instructions', '基线'),
-    message(5, 'plastic-memory-instructions', '替代'),
+    message(5, 'note-instructions', '替代'),
     message(9, 'agent-instructions', '新基线'),
   ])
   const base = parts.find((part) => part.kind === 'agent-instructions')
-  const override = parts.find((part) => part.kind === 'plastic-memory-instructions')
+  const override = parts.find((part) => part.kind === 'note-instructions')
   assert.equal(base.seq, 2, '排序仍用首次出现的位置')
   assert.equal(base.lastSeq, 9, '正文是最后一次发布的')
   assert.equal(base.text, '新基线')
@@ -69,13 +69,26 @@ test('指令基线被替代后，lastSeq 能指出谁才是当前生效的一份
 test('runtime context is left to its own source, but the sent memory payload stays in the log parts', () => {
   const parts = collectParts([
     message(1, 'runtime-context', 'cwd: C:/w'),
-    message(2, 'plastic-memory', '<memory_payload>…</memory_payload>'),
+    message(2, 'note-target', '<memory_payload>…</memory_payload>'),
     message(3, 'agent-instructions', 'Instructions from: AGENTS.md\n\n用 pnpm。'),
   ])
-  assert.deepEqual(parts.map((part) => part.kind), ['agent-instructions', 'plastic-memory'])
+  assert.deepEqual(parts.map((part) => part.kind), ['agent-instructions', 'note-target'])
+  assert.equal(parts.find((part) => part.kind === 'note-target').title, '本轮目标',
+    'issue 载荷在历史来源里叫本轮目标，不叫便签')
 })
 
 test('an unknown source gets a generic name and sorts after the named ones', () => {
+// 改名只改了插件新写下的 source.kind；旧会话日志里仍是 plastic-memory(-instructions)。
+// 面板回看这些会话时，段名和标题必须和今天发出去的一致，不能显示成陌生来源。
+test('旧来源名在面板里显示成改名后的段', () => {
+  const parts = collectParts([
+    message(1, 'plastic-memory-instructions', '旧指令替代'),
+    message(2, 'plastic-memory', '<memory_payload>…</memory_payload>'),
+  ])
+  assert.deepEqual(parts.map((part) => part.kind), ['note-instructions', 'note-target'])
+  assert.deepEqual(parts.map((part) => part.title), ['工作区指令（便签临时替代）', '本轮目标'])
+})
+
   const parts = collectParts([
     message(1, 'some-plugin', '别的插件说的话'),
     message(2, 'agent-instructions', 'Instructions from: AGENTS.md\n\n用 pnpm。'),

@@ -36,8 +36,8 @@ test('a project write cannot escape the project directory', async () => {
     assert.equal(existsSync(outside), false, '工作区外不能出现这个文件')
 
     // 正常写入仍然可用。
-    await writeProjectFile(root, FILES.notes, { schemaVersion: 1, notes: [] })
-    const saved = JSON.parse(await readFile(join(root, '.plame', 'notes.json'), 'utf8'))
+    await writeProjectFile(root, FILES.config, { schemaVersion: 1, skills: [] })
+    const saved = JSON.parse(await readFile(join(root, '.plame', 'config.json'), 'utf8'))
     assert.equal(saved.schemaVersion, 1)
   } finally {
     await rm(root, { recursive: true, force: true })

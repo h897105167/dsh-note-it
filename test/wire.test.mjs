@@ -170,17 +170,19 @@ test('报文按当前状态补记忆载荷，不复用历史里的旧记忆/旧�
     system: 'S',
     user: '草稿',
     instructions: '新 AGENTS',
-    memory: '新记忆（含项目便签）',
+    memory: '新目标（含 issue 1）',
     parts: [
       { kind: 'agent-instructions', title: '旧指令', text: '旧 AGENTS' },
-      { kind: 'plastic-memory', title: '旧记忆', text: '旧记忆正文' },
+      { kind: 'note-target', title: '旧记忆', text: '旧记忆正文' },
       { kind: 'skill-catalog', title: '技能目录', text: '技能正文' },
     ],
   })
   assert.equal(wire.segments.filter((seg) => seg.key === 'agent-instructions').length, 1)
-  assert.equal(wire.segments.filter((seg) => seg.key === 'plastic-memory').length, 1)
+  assert.equal(wire.segments.filter((seg) => seg.key === 'note-target').length, 1)
+  assert.equal(wire.segments.find((seg) => seg.key === 'note-target').title, '本轮目标',
+    'issue 载荷在报文里叫本轮目标，不叫便签')
   assert.ok(wire.text.includes('新 AGENTS'))
-  assert.ok(wire.text.includes('新记忆（含项目便签）'))
+  assert.ok(wire.text.includes('新目标（含 issue 1）'))
   assert.ok(!wire.text.includes('旧 AGENTS'))
   assert.ok(!wire.text.includes('旧记忆正文'))
 })
@@ -196,13 +198,13 @@ test('推演成功但结果为空时，不再补历史里的旧指令与旧记�
     memoryKnown: true,
     parts: [
       { kind: 'agent-instructions', title: '旧指令', text: '旧 AGENTS' },
-      { kind: 'plastic-memory-instructions', title: '旧替代', text: '旧替代指令' },
-      { kind: 'plastic-memory', title: '旧记忆', text: '旧记忆正文' },
+      { kind: 'note-instructions', title: '旧替代', text: '旧替代指令' },
+      { kind: 'note-target', title: '旧记忆', text: '旧记忆正文' },
       { kind: 'skill-catalog', title: '技能目录', text: '技能正文' },
     ],
   })
   assert.equal(wire.segments.filter((seg) => seg.key === 'agent-instructions').length, 0)
-  assert.equal(wire.segments.filter((seg) => seg.key === 'plastic-memory').length, 0)
+  assert.equal(wire.segments.filter((seg) => seg.key === 'note-target').length, 0)
   assert.ok(!wire.text.includes('旧 AGENTS'))
   assert.ok(!wire.text.includes('旧替代指令'))
   assert.ok(!wire.text.includes('旧记忆正文'))
@@ -216,7 +218,7 @@ test('推演失败（状态未知）时仍保留历史里的旧指令与旧记�
     user: '草稿',
     parts: [
       { kind: 'agent-instructions', title: '旧指令', text: '旧 AGENTS' },
-      { kind: 'plastic-memory', title: '旧记忆', text: '旧记忆正文' },
+      { kind: 'note-target', title: '旧记忆', text: '旧记忆正文' },
     ],
   })
   assert.ok(wire.text.includes('旧 AGENTS'))
@@ -226,7 +228,7 @@ test('推演失败（状态未知）时仍保留历史里的旧指令与旧记�
 test('记忆载荷即使与上次正文相同，也会按当前账本结果再次追加', () => {
   const history = historyOfMessages([
     message('user', [{ type: 'text', text: '上一句' }], 'user'),
-    message('user', [{ type: 'text', text: '同一条便签' }], 'plastic-memory'),
+    message('user', [{ type: 'text', text: '同一条便签' }], 'note-target'),
   ])
   const wire = buildWire({
     session: 's6b',
@@ -235,9 +237,9 @@ test('记忆载荷即使与上次正文相同，也会按当前账本结果再�
     user: '新一句',
     memory: '同一条便签',
     memoryKnown: true,
-    parts: [{ kind: 'plastic-memory', title: '旧记忆', text: '同一条便签' }],
+    parts: [{ kind: 'note-target', title: '旧记忆', text: '同一条便签' }],
   })
-  assert.equal(wire.segments.filter((seg) => seg.key === 'plastic-memory').length, 1,
+  assert.equal(wire.segments.filter((seg) => seg.key === 'note-target').length, 1,
     '当前载荷通过账本检查时，不能按历史正文去重吞掉')
   assert.equal((wire.text.match(/同一条便签/g) || []).length, 2, '历史里一份，本轮预计追加一份')
 })

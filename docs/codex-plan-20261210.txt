@@ -1,0 +1,12 @@
+推荐独立「轮末复盘」，默认关闭，依赖项目总开关并复用目标流程。直接扩 `assessGoal` 会改变存量项目行为。
+
+1. **上浮缺失**。`client.js` 的 `NoteFlow` 仅改显示，按前后缀、`used`、原序排序，组合沿用 `g.used`。`scopeOf/slotAt` 只接收同档 ID 前后落点。保留成员拖拽、合并和编辑项可见。刷新取消拖拽，`/move` 重试锁内验档。
+2. **技能已有**。将 `NotesPage.skillsBlock` 移到 `SourcePage` 页首说明下，沿用快照 `skills`、有效预设、全选/取消全选、逐项开关和悬停高亮。
+3. **折叠和改写部分已有**。`SourceRow` 加项目专用紧凑模式，折叠仅标题。`ProjectAgentsCard.begin` 只设编辑。保存成功或取消都折叠本行，取消丢稿，失败保稿。保存期间锁操作，回执核对行键。
+4. **可选引用部分已有**。`index.mjs` 放开 `projectNoteCommand`、项目路由及 `writeProjectNotes`，`lib/generate.mjs` 同步提炼校验。`saveNew` 允许空，编辑可删至空。更新工具说明，schema 已选填。`list` 查无引用项，`lookup` 仍按路径，保留校验和重定位。
+5. **复盘已有单后继**。`lib/model.mjs` 加 `retro`，`index.mjs` 接设置和快照。`lib/inject.mjs` 首步逐轮注入「遵循约束，按验收完成已批准目标，报告证据」。无目标也须核实本轮投递，评审只出提案。
+6. `lib/project-goals.mjs` 隔离评审输出 `done/evidence`、目标〈标题/正文/验收〉、约束〈标题/正文/原因/可选引用〉，各最多三条。`lib/project.mjs` 存轮次键和待审状态，按归一正文去重。项目页逐条批准或拒绝，待审不生效，锁内最多一个 `active`，AI 禁删目标。
+7. **防并发抢写**。复盘模式由轮末独占提交，避免工具 `complete` 抢先归档。锁内核对实际投递票据、开关和目标版本，按会话及轮次幂等。证据可核验才归档，超时或未投递不写入。
+8. **验收**。`test/routes.test.mjs` 第 955、1411 行改断言为成功。单测和路由补无引用注入/查询、删至空、坏引用、并发审批及缺证据。DOM 验分档拖拽、技能切预设和改写保存/取消/失败。
+
+[codex-advisor] mode=plan access=full sandbox=danger-full-access mirror=on(0s) elapsed=153.1s exit=0 effort=high tokens=68,926 model=default

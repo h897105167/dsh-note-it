@@ -60,7 +60,7 @@ function api(rec, state, log = []) {
     write: async (mutate) => mutate(state),
     ownSessions: new Set(),
     options: { generationBudget: 8000, maxConcurrentGenerations: 1 },
-    dataDir: 'C:/tmp/plastic-test',
+    dataDir: 'C:/tmp/note-test',
     log: (m) => log.push(m),
     modeFor: async () => ({ state, mode: state.modes[0], project: { enabled: false } }),
     workspaceOf: () => 'C:/w',
@@ -141,7 +141,7 @@ test('nothing from the main session leaks into the child', async () => {
 
   const sentText = JSON.stringify(rec.sent)
   // 主会话里出现过、但绝不该进子会话的东西。
-  for (const leak of ['memory_payload', 'plastic-memories-gate', '工作区记忆', 'skills']) {
+  for (const leak of ['memory_payload', 'dsh-note-it-gate', '工作区记忆', 'skills']) {
     assert.equal(sentText.includes(leak), false, '泄露了：' + leak)
   }
 })
@@ -172,33 +172,6 @@ test('the child is disposed once the run ends, success or failure', async () => 
   })
   await settle(generator2)
   assert.equal(bad.disposed.length, 1, '失败时也必须销毁')
-})
-
-test('a project-targeted generation never writes the global library', async () => {
-  const rec = recorder({ reply: '{"notes":[{"title":"项目边界","body":"只读","reason":"共享配置","refs":[{"path":"app.js","line":1}]}]}' })
-  const state = emptyState({ now: 1 })
-  const before = state.notes.length
-  const written = []
-  const closure = api(rec, state)
-  closure.writeProjectNotes = async (workspace, notes) => {
-    written.push({ workspace, notes })
-    return { ids: notes.map((_, i) => 'p' + i) }
-  }
-  const generator = createGenerator(rec.ctx, closure)
-
-  await generator.submit({
-    turns: [{ turn: 1, status: 'done', messages: [{ role: 'user', content: 'z' }] }],
-    originModeId: state.activeModeId,
-    cwd: 'C:/w',
-    target: 'project',
-    manual: true,
-  })
-  const rows = await settle(generator)
-
-  assert.equal(state.notes.length, before, '全局库不能被项目生成污染')
-  assert.equal(written.length, 1, '必须写到项目那一侧')
-  assert.equal(written[0].workspace, 'C:/w')
-  assert.equal(rows[0].status, 'done')
 })
 
 test('an unfinished turn is refused before any child is created', async () => {

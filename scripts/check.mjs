@@ -65,12 +65,16 @@ const guard = (needle, why) => {
 guard("ctx.on('agent/pre-step'", 'injection rides the real host hook')
 guard('previewPayload', 'one compiled payload per request')
 guard('commitDelivery', 'delivery is recorded only after the payload is admitted')
-// 自动生成已按用户要求移除：generation 只保留面板里的手动入口，任何轮次钩子
-// 都不许再自动入队。
-const stoppingHook = index.match(/ctx\.on\('agent\/turn-stopping'[\s\S]*?\}\), 'plastic-memories: goal review'/)?.[0]
-if (!stoppingHook || stoppingHook.includes('generator.submit') || !stoppingHook.includes('goalTurns.get')) {
-  failures.push('turn-stopping must review delivered goals only, never enqueue generic notes')
-}
+// 项目约束 / 目标便签与轮末复盘已移除：任何 turn-stopping 钩子都不许再回来，
+// 本轮目标只走 GitHub issue 勾选这一条路。
+if (index.includes("ctx.on('agent/turn-stopping'")) failures.push('goal review must stay removed (no turn-stopping hook)')
+if (index.includes('project_note')) failures.push('the project_note tool must stay removed')
+guard("route('/note-it/targets'", 'the panel must read GitHub issues through one route')
+guard('targetsFor(', 'checked issues must be resolved before injection')
+const inject = read('lib/inject.mjs')
+if (!inject.includes('renderIssueTargets')) failures.push('issue targets are rendered as an explicit external-data block')
+if (!inject.includes("id: 'issue-target:'")) failures.push('the target block must carry a stable note id')
+guard('MAX_TARGET_ISSUES', 'a round must cap how many issues it carries')
 guard('createSkillGate', 'skills are gated per agent')
 guard('createGenerator', 'background generation is wired')
 guard("kind: 'exact'", 'panel routes register as exact paths')
@@ -119,7 +123,7 @@ if (!client.includes('PAGE_SIZE')) failures.push('client.js must page through th
 if (/\.slice\(0,\s*0\)/.test(client)) failures.push('client.js looks like it hides rows instead of paging')
 // The panel says only "beside which row". Saying "to the end" for the last visible row
 // threw notes past the rows the panel had not loaded, where the user could not see them.
-if (!client.includes("call('/plastic-memories/move'")) failures.push('client.js must reorder through /plastic-memories/move')
+if (!client.includes("call('/note-it/move'")) failures.push('client.js must reorder through /note-it/move')
 // A hover line above the payload pushed the text below it up and down on every
 // pointer move; the highlight alone is the feedback.
 if (client.includes("'高亮：'")) failures.push('client.js must not print a hover line above the payload')
@@ -165,7 +169,7 @@ if (!client.includes('data-pm-flash')) failures.push('a jump must flash the land
 if (!client.includes('pm-hist__pick')) failures.push('history rounds must be selectable')
 if (client.includes('重新读取')) failures.push('the history page must follow on its own, without a manual reload')
 // 生成条：用户提示词留空时用设置里的默认值，按钮与状态都在这条上。
-for (const needle of ["'/plastic-memories/label'", "'生成标签'", 'pm-labelbar', '留空用设置里的默认提示词']) {
+for (const needle of ["'/note-it/label'", "'生成标签'", 'pm-labelbar', '留空用设置里的默认提示词']) {
   if (!client.includes(needle)) failures.push('client.js must expose the label composer (missing ' + needle + ')')
 }
 // 默认提示词只有一份，在 skill 里。客户端再抄一份，两边就会各说各话。
@@ -177,8 +181,8 @@ for (const needle of ['parseLabels(', 'buildLabelPrompt(', 'createLabelStore(', 
 }
 if (!label.includes('FALLBACK_PROMPT')) failures.push('lib/label.mjs must fall back when the skill cannot be read')
 if (!label.includes('<<<TURNS>>>')) failures.push('label prompts must fence the transcript as data')
-if (!index.includes("route('/plastic-memories/labels'")) failures.push('index.mjs must serve the label library')
-if (!index.includes("route('/plastic-memories/label'")) failures.push('index.mjs must serve the label job')
+if (!index.includes("route('/note-it/labels'")) failures.push('index.mjs must serve the label library')
+if (!index.includes("route('/note-it/label'")) failures.push('index.mjs must serve the label job')
 if (!index.includes('registerLabelerPreset(')) failures.push('labels must run in a dedicated isolated preset')
 if (!index.includes('labelerPreset.ok')) failures.push('labels must refuse to run when the preset could not be registered')
 if (!index.includes('buildHistory(events, { maxTurns: Number.MAX_SAFE_INTEGER })')) failures.push('labels must read turns from the host log, not from the client')

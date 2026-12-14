@@ -32,7 +32,7 @@ function loadClient() {
   const fn = new Function('window', 'URL', 'URLSearchParams', 'fetch', 'console', SOURCE)
   fn(sandbox.window, sandbox.URL, sandbox.URLSearchParams, sandbox.fetch, sandbox.console)
   assert.ok(registration, 'client.js 应当调用 __ModuleLoader__.load')
-  assert.equal(registration.id, 'deepseek-plastic-memories')
+  assert.equal(registration.id, 'dsh-note-it')
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     useState: (value) => [value, () => {}],
@@ -113,7 +113,7 @@ test('左栏两个入口在任何环境下都注册', () => {
   assert.deepEqual(names.sort(), ['main', 'sidebar.panellist'])
   const nav = slotRegistrations.find((r) => r.spec.name === 'sidebar.panellist')
   assert.equal(nav.spec.id, client.PANEL_ID)
-  assert.equal(nav.spec.label, '记忆')
+  assert.equal(nav.spec.label, '便签')
   const main = slotRegistrations.find((r) => r.spec.name === 'main')
   assert.equal(main.spec.key, client.PANEL_ID)
 })
@@ -125,7 +125,10 @@ test('只有原生右侧栏时，注册原生页签与内容槽', () => {
   assert.equal(services.sidebarRightTabs.registered.length, 1, '应登记一种原生页签')
   const def = services.sidebarRightTabs.registered[0]
   assert.equal(def.kind, client.PANEL_ID)
+  assert.equal(def.title(), '便签', '原生右侧栏页签叫便签')
   assert.equal(def.guide.length, 1, '没有 Better Sidebar 时要给出指南卡片')
+  assert.equal(def.guide[0].title(), '便签')
+  assert.equal(def.guide[0].description(), '管理全局便签与预设')
   const pane = slotRegistrations.find((r) => r.spec.name === 'sidebar.right.pane.tab')
   assert.ok(pane, '应注册 sidebar.right.pane.tab')
   assert.equal(pane.spec.key, def.id, '槽的 key 必须是页签实现的 id')
@@ -138,6 +141,8 @@ test('只有 Better Sidebar 时，注册它的页签，且不动原生注册表'
   assert.equal(services.betterSidebar.registered.length, 1, '应登记一个 Better Sidebar 页签')
   const tab = services.betterSidebar.registered[0]
   assert.equal(tab.id, client.PANEL_ID + ':panel')
+  assert.equal(tab.title(), '便签', '右侧栏页签叫便签，不叫记忆')
+  assert.equal(tab.description(), '管理全局便签与预设')
   assert.equal(typeof tab.component, 'function')
   assert.equal(slotRegistrations.filter((r) => r.spec.name === 'sidebar.right.pane.tab').length, 0,
     'Better Sidebar 自己会把页签镜像进原生表，本插件不该再注册一份')
@@ -178,11 +183,24 @@ test('编辑态、保存按钮、拖拽禁用与顺序动作都在源码里', as
   // 唯一编辑者：换一条前先确认放弃未保存的草稿。
   assert.ok(/修改尚未保存/.test(src), '切换编辑对象前提示未保存')
   // 换位只有一个入口、一个路由。
-  assert.ok(/call\('\/plastic-memories\/move'/.test(src), '顺序动作调用 move 路由')
+  assert.ok(/call\('\/note-it\/move'/.test(src), '顺序动作调用 move 路由')
   // 组合成员默认折叠；成员直接用快照里的那一份，不在组件里另存（另存的那份写入之后不刷新）。
   assert.ok(/opened \? \(g\.members \|\| \[\]\) : \[\]/.test(src), '组合成员默认折叠')
   // 新建后从第一页重取，新便签在顶部可见。
   assert.ok(/function act\(fn, reloadFrom, keepOnError, keepReceipt\)/.test(src), 'act 支持指定重取起点与失败保留')
+})
+
+// 宿主切换模式/权限改的是装配输入，不改插件 revision；面板必须自己跟上，
+// 同时卸载技能只做静默清理，不再留一条「已卸载的技能」警告。
+test('面板跟随模式/权限切换，且不再提示已卸载技能', async () => {
+  const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
+  assert.ok(!/已卸载的技能/.test(src), '技能卸载后不再给用户看警告')
+  assert.ok(/binding\.eventSource/.test(src), '面板订阅会话事件源')
+  assert.ok(/sessions\.binding\(id\)/.test(src), '按当前会话取事件绑定')
+  assert.ok(/remote\.\$on\('agent-preset\/selected'/.test(src), '订阅转发的预设切换')
+  for (const type of ['agent-preset/selected', 'permission/preset', 'sandbox/mode', 'approval/policy', 'plan/mode']) {
+    assert.ok(src.includes(type), '跟随 ' + type + ' 的切换')
+  }
 })
 
 // 落点口径：面板只说「放在哪一行的前面 / 后面」，再也不会把「最后一行的下半」
@@ -234,23 +252,30 @@ test('项目 AGENTS.md 卡片默认只留标题，保存或取消后回到折叠
   assert.ok(/key: 'c', small: true, variant: 'ghost', disabled: props\.busy/.test(SOURCE), '保存中不允许取消')
 })
 
-test('项目记忆开关与待审约束在项目页可见', async () => {
-  assert.ok(SOURCE.includes("'项目记忆开关'"), '项目页有项目记忆开关')
-  assert.ok(/act\.setProjectSettings\(\{ retroEnabled: !retroOn \}\)/.test(SOURCE), '开关写回项目配置')
-  assert.ok(/var retroCard = e\('section'/.test(SOURCE), '项目记忆开关始终渲染，总开关关闭或缺文件时也不能藏起来')
-  assert.ok(/p\.enabled !== true\) return e\('div'[\s\S]*?\[head, retroCard, agentsCard\]/.test(SOURCE), '总开关关闭时仍带项目记忆开关')
-  assert.ok(SOURCE.includes('openProjectMemory'), '项目关闭时点项目记忆开关会先开项目管理')
-  assert.ok(SOURCE.includes('关闭：不把任何项目便签注入本轮上下文'), '关闭态说明不注入')
-  assert.ok(/if \(expected\) payload\.expectedRevision = expected/.test(SOURCE), '空 revision 不能被当成期望版本，否则首次打开必冲突')
-  assert.ok(/n\.status === 'draft' \? n\.review : null/.test(SOURCE), '待审约束也带完整正文')
-  assert.ok(SOURCE.includes("'待审约束正文'"), '约束草稿有独立的待审标题')
+test('项目页包含目标区、项目开关、技能覆盖与项目 AGENTS.md', async () => {
+  const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
+  assert.ok(src.includes("'工作区设置'"), '项目页仍保留工作区设置')
+  assert.ok(/function TargetSection/.test(src), 'GitHub 目标区组件存在')
+  assert.ok(/e\(TargetSection/.test(src), '项目页渲染目标区')
+  assert.ok(/out\.push\(targetCard, head, agentsCard\)/.test(src), '目标区排在项目设置之前')
+  assert.ok(/act\.setProjectSettings\(\{ skillsOverride: !overrideOn \}\)/.test(src), '技能覆盖开关写回配置')
+  assert.ok(/ProjectAgentsCard/.test(src), '项目 AGENTS.md 卡片仍在')
+  assert.ok(src.includes('项目 AGENTS.md'))
+  for (const gone of ['retroEnabled', 'openProjectMemory', '待审约束', 'project_note']) {
+    assert.ok(!src.includes(gone), '旧的项目约束/目标入口已删除：' + gone)
+  }
 })
 
-test('手动新建约束不强制代码位置，只校验填进来的格式', async () => {
-  assert.ok(!SOURCE.includes('请填写至少一处代码引用'))
-  assert.ok(SOURCE.includes('代码位置（可选）'), '输入框写明可选')
-  assert.ok(/refs\.some\(function \(ref\) \{ return !ref \}\)/.test(SOURCE), '留空放行，填错才拦')
-  assert.ok(/if \(draft\.kind !== 'goal' && refs\.some/.test(SOURCE))
+test('项目页让用户保存仓库并勾选 issue 作为本轮目标', async () => {
+  const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
+  assert.ok(/function TargetSection/.test(src), '目标区组件存在')
+  assert.ok(/call\('\/note-it\/targets'/.test(src), '目标区走 targets 路由')
+  assert.ok(/saveTargetRepo/.test(src) && /selectTargets/.test(src), '保存仓库与勾选都有动作')
+  assert.ok(src.includes('本轮目标'), '勾选结果被称为本轮目标')
+  assert.ok(/最多勾选 5 个|MAX_TARGET_ISSUES|numbers\.length >= 5/.test(src), '前端限制最多 5 条')
+  assert.ok(src.includes("PAGE_ORDER = ['global', 'sources', 'project', 'settings']"), '左栏只剩四个页签')
+  assert.ok(src.includes('目标跟随当前工作区：换会话仍保留，切换项目各自独立。'), '目标区说明工作区作用域')
+  assert.ok(!src.includes("setPage('targets')"), '不再有独立目标页签')
 })
 
 // 落点的算术是纯函数，直接测：指针的纵坐标落在哪两条行中线之间，就是哪条缝。
@@ -330,12 +355,12 @@ test('双栏：左栏便签/项目管理，右栏透视常驻', async () => {
 // 便签与组合的悬停：不再弹预览浮层，改为在透视里点亮它落在载荷中的那一段。
 test('便签与组合的悬停不再产生预览，而是在透视侧高亮对应字段', async () => {
   const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
-  assert.ok(!src.includes("call('/plastic-memories/preview'"), '便签不再请求悬停预览')
+  assert.ok(!src.includes("call('/note-it/preview'"), '便签不再请求悬停预览')
   assert.ok(!/data-hover-trigger/.test(src), '便签行上没有预览触发器')
   // 技能行的预览也去掉了：悬停只负责在目录里点亮那一条。浮层会盖住刚亮起来的正文。
   assert.ok(!src.includes('data-hover-card'), '不再有悬停浮层')
   assert.ok(!/useHoverPreview|useSkillPreview/.test(src), '浮层与取内容的时序都删掉了')
-  assert.ok(!src.includes('/plastic-memories/skill-preview'), '不再请求技能正文预览')
+  assert.ok(!src.includes('/note-it/skill-preview'), '不再请求技能正文预览')
   assert.ok(/function segmentText\(text, ranges, litOf/.test(src), '载荷按宿主给的位置切成一整段一个框')
   assert.ok(/text\.slice\(start, end\)/.test(src), '每段正文按宿主给的位置切')
   assert.ok(/focus\.noteId === span\.id \|\| \(focus\.groupId !== undefined && focus\.groupId === span\.group\)/.test(src), '便签按 id 点亮，组合按成员所属点亮')
@@ -423,7 +448,7 @@ test('空闲跟随磁盘：15 秒/聚焦/可见时核对 revision，变了才重
   assert.ok(/window\.addEventListener\('focus', check\)/.test(src), '窗口重新聚焦补一次')
   assert.ok(/document\.addEventListener\('visibilitychange', check\)/.test(src), '页签重新可见补一次')
   assert.ok(/document\.visibilityState === 'hidden'/.test(src), '页面隐藏时跳过')
-  assert.ok(/call\('\/plastic-memories\/revision', \{ session: session\.current \}\)/.test(src), '只问版本号')
+  assert.ok(/call\('\/note-it\/revision', \{ session: session\.current \}\)/.test(src), '只问版本号')
   assert.ok(/p\.revision !== revRef\.current/.test(src), '版本没变就不重取')
   assert.ok(/if \(changed\) load\(0\)/.test(src), '变了才整取第一页')
   assert.ok(/setSync\('sync'\)/.test(src) && /setSync\('idle'\)/.test(src), '核对时显示同步状态')
@@ -464,7 +489,7 @@ test('剖面彩条不重复抢焦点；目录默认收口，可展开', async ()
   assert.ok(/className: 'pm-clamp' \+ \(clampOpen \? ' is-open' : ''\)/.test(src), '展开或悬停命中时去掉限高')
   assert.ok(/'展开全部 ' \+ catalog\.count \+ ' 条'/.test(src), '有明确的展开入口')
   // 页签是分段按钮，不再冒充宿主 tab，避免宿主给 [role=tab] 加指示器。
-  assert.ok(/role: 'group', 'aria-label': '记忆面板页'/.test(src), '页签容器用 group')
+  assert.ok(/role: 'group', 'aria-label': '便签面板页'/.test(src), '页签容器用 group')
   assert.ok(/aria-pressed': page === 'global'/.test(src), '用 aria-pressed 表达当前页')
   assert.ok(!/role: 'tab', className: 'pm-seg__tab'/.test(src), '不再用 role=tab')
 })
@@ -488,7 +513,7 @@ test('历史页：勾轮次、收标签，提示词留空就用设置里的默�
   assert.ok(/pm-hist__pick/.test(src), '每一轮都能勾选')
   assert.ok(/'已选 ' \+ sel\.length \+ ' 轮'/.test(src), '生成条报告选了几轮')
   assert.ok(/留空用设置里的默认提示词/.test(src), '输入框说清留空会发生什么')
-  assert.ok(/\/plastic-memories\/label'/.test(src), '标签走独立路由')
+  assert.ok(/\/note-it\/label'/.test(src), '标签走独立路由')
   assert.ok(/'生成标签'/.test(src))
   assert.ok(/action: 'status'/.test(src), '工单进度靠轮询')
   assert.ok(/action: 'cancel'/.test(src), '跑太久可以取消')
@@ -542,49 +567,6 @@ test('项目页写 AGENTS.md 后立刻重取快照，不等轮询', async () => 
     '写完立即 load(0)')
 })
 
-test('项目便签可点开、可内联改标题与正文', async () => {
-  const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
-  assert.ok(/function startEdit\(note, options\)/.test(src), '先取单条正文再进编辑')
-  assert.ok(/function saveEdit\(\)/.test(src), '保存走 updateProjectNote')
-  assert.ok(/className: 'pm-note__edit'/.test(src), '标题与正文在卡片里展开')
-  assert.ok(/role: 'button', tabIndex: 0/.test(src), '标题可点开正文，也可用键盘')
-  assert.ok(/closeProjectNote/.test(src), '再点一次可以收起')
-  assert.ok(/pm-project-entry/.test(src), '全局便签页给出项目便签入口')
-  assert.ok(/expectedVersion/.test(src), '保存带上读取时的版本')
-  assert.ok(/onNoteBody/.test(src), '保存后同步展开的正文缓存')
-  assert.ok(/title: payload\.note\.title/.test(src), '标题与正文、版本取自同一次 GET')
-  assert.ok(/ready: true/.test(src), 'GET 成功才开放保存')
-  assert.ok(/edit\.ready !== true/.test(src), 'GET 失败时输入与保存都禁用')
-  assert.ok(/function patchEditFor\(id, patch, token\)/.test(src), '迟到回包只改发起它的编辑实例')
-  assert.ok(/var editSeq = React\.useRef\(0\)/.test(src), '每次打开编辑分配独立令牌')
-  assert.ok(/修改尚未保存，切换到另一条会丢弃这份草稿/.test(src), '另一条有草稿时切换前确认')
-  assert.ok(/key: 'draft-' \+ edit\.id/.test(src), '便签被外部删除时草稿单独成卡')
-  assert.ok(/keepOnError === true/.test(src), '保存失败不自动重载，草稿和卡片都不消失')
-  assert.ok(/便签已被其他改动更新。服务端现为/.test(src), '冲突时把服务端内容摆出来，不静默覆盖')
-})
-
-test('项目便签有开关、手动新建、点标题改名与删除', async () => {
-  const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
-  assert.ok(/toggleProjectNote: function \(id, enabled\)/.test(src), '开关走项目 note toggle')
-  assert.ok(/subAction: 'toggle'/.test(src), '路由动作是 toggle')
-  assert.ok(/className: 'pm-note__sw'/.test(src), '卡片头上有开关')
-  assert.ok(/onChange: function \(\) \{ act\.toggleProjectNote\(n\.id, n\.enabled === false\) \}/.test(src), '开关直接调 toggle')
-  assert.ok(/function saveNew/.test(src) && /createProjectNote\(\{ title: title, body: body, kind: draft\.kind, criteria: draft\.criteria, reason: draft\.reason, refs: refs \}\)/.test(src),
-    '手动新建复用 create 路由')
-  assert.ok(/createBusy \? '保存中…' : '保存'/.test(src), '新建有忙碌态')
-  assert.ok(/function deleteNoteCard/.test(src) && /deleteProjectNote\(note\.id, Number\.isInteger\(note\.version\)/.test(src),
-    '删除带版本')
-  assert.ok(/act\.deleteProjectNote\([\s\S]{0,320}\.then\(function \(result\) \{[\s\S]{0,320}setEdit\(function \(prev\) \{ return prev !== null && prev !== undefined && prev\.id === note\.id \? null : prev \}\)/.test(src),
-    '删除成功回执后才清草稿与正文')
-  assert.ok(/act\.closeProjectNote\(note\.id\)/.test(src), '只关掉被删那张的正文，不误关后来展开的 B')
-  assert.ok(/delete noteBodySeq\.current\[id\]/.test(src) && /noteBodyChoice\.current !== n\.id/.test(src),
-    '正文请求按便签 id 作废，迟到回包不覆盖后点开的另一张')
-  assert.ok(/function act\(fn, reloadFrom, keepOnError, keepReceipt\)/.test(src), 'act 支持刷新失败仍保留写入回执')
-  assert.ok(/bodyChanged \? edit\.body : undefined/.test(src), '只提交真正改过的正文，旧空正文不撞校验')
-  assert.ok(/点击改标题/.test(src) && /startEdit\(n, \{ focusTitle: true \}\)/.test(src), '点标题直接进改名')
-  assert.ok(/ref: titleRef/.test(src) && /node\.select\(\)/.test(src), '打开后标题输入框获得焦点并全选')
-  assert.ok(/data-off/.test(src), '停用便签有灰显状态')
-})
 
 test('发送页每个容器都能折叠，hover 命中时临时展开、离开恢复', async () => {
   const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
@@ -660,16 +642,14 @@ test('便签页的便签在用户输入卡里重新找到自己的那一段', as
   assert.ok(/userSpanHit\(userView\(\)\.spans, focus\)\) return 'user'/.test(src),
     '普通便签悬停先看用户输入卡的区间')
   assert.ok(/if \(focus\.origin !== 'global' && memorySpanHit\(focus\)\) return 'memory'/.test(src),
-    '项目便签仍落到记忆载荷，两边都没有就不展开')
-  assert.ok(/onNoteFocus: function \(n\)/.test(src) && /项目便签悬停/.test(src), '项目便签补上悬停事件')
+    '本轮目标仍落到记忆载荷，两边都没有就不展开')
   assert.ok(/segmentText\(shownText, view\.spans, lights, false\)/.test(src),
     '用户输入卡复用同一套逐段高亮')
   assert.ok(/assembled \? '仅便签 · 输入框为空'/.test(src), '空输入只剩便签时标题要说清楚')
-  assert.ok(/origin: 'global'/.test(src) && /origin: 'project'/.test(src),
-    '全局便签与项目便签各自带来源，撞 id 时也不互相点亮')
+  assert.ok(/origin: 'global'/.test(src), '全局便签带来源，与服务端目标的 origin 区分')
   assert.ok(/origin: span\.origin/.test(src), '区间平移到用户输入卡后仍带着来源')
   assert.ok(/span\.origin !== focus\.origin/.test(src)
-    && /focus\.origin !== 'project'/.test(src) && /focus\.origin !== 'global'/.test(src),
+    && /focus\.origin !== 'target'/.test(src) && /focus\.origin !== 'global'/.test(src),
     '定位和点亮都先按来源分流')
   assert.ok(/if \(!draft\.ready\) \{[\s\S]{0,120}text: ''/.test(src),
     '草稿还没读出来时显示读取状态，不拿上次实发顶替')
@@ -713,11 +693,11 @@ test('新建便签失败保留草稿，成功后滚到新便签', async () => {
   assert.ok(/setDraft\(\{ title: '', body: '', policy: 'prefix' \}\)/.test(src), '成功后清空草稿')
 })
 
-test('发送页记忆卡改称项目记忆', async () => {
+test('发送页目标卡改称本轮目标', async () => {
   const src = await readFile(join(HERE, '..', 'client.js'), 'utf8')
-  assert.ok(/pm-part__title' \}, '项目记忆'/.test(src), '记忆卡标题改成项目记忆')
+  assert.ok(/pm-part__title' \}, '本轮目标'/.test(src), '记忆卡标题改成本轮目标')
   assert.ok(!/本插件注入的记忆消息/.test(src), '旧标题不再出现')
   assert.ok(!/'记忆载荷'/.test(src), '标题已经说明内容，重复 chip 已删除')
-  assert.ok(/这一轮没有可注入的项目便签/.test(src), '空态按项目便签解释')
-  assert.ok(/add\('memory', '项目记忆'/.test(src), '请求剖面的图例也跟着叫项目记忆')
+  assert.ok(/这一轮没有勾选任何 issue/.test(src), '空态按未勾选 issue 解释')
+  assert.ok(/add\('memory', '本轮目标'/.test(src), '请求剖面的图例也跟着叫本轮目标')
 })

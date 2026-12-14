@@ -122,8 +122,8 @@ test('a closed project does not override anything', () => {
 
 test('the gate registers one provider per agent and denies by shadowing', async () => {
   const catalog = [
-    { name: 'gpui-kit', description: 'a', provider: 'filesystem' },
-    { name: 'nsh', description: 'b', provider: 'filesystem' },
+    { name: 'gpui-kit', description: 'a', provider: 'filesystem', path: '/w/.dsh/skills/gpui-kit/SKILL.md' },
+    { name: 'nsh', description: 'b', provider: 'filesystem', path: '/w/.dsh/skills/nsh/SKILL.md' },
   ]
   const ctx = fakeCtx(catalog)
   const state = emptyState({ now: 1 })
@@ -148,9 +148,11 @@ test('the gate registers one provider per agent and denies by shadowing', async 
 
   // 宿主只接受 provider 字段等于自身名字的候选（dsh-skill:475）。
   for (const row of rows) assert.equal(row.provider, GATE_PROVIDER, '候选必须归属该 provider')
-  assert.equal(byName.get('gpui-kit').locator.pass, true, '放行的条目 locator 标记放行')
+  // 启用的技能不重复提供：外层 provider 的候选胜出，按名加载才不会指回门控自己。
+  assert.equal(byName.has('gpui-kit'), false, '放行的技能不应由门控再产一条同名候选')
   assert.equal(byName.get('nsh').invocation.modelInvocable, false, '禁用的条目必须同名遮蔽且模型不可调用')
   assert.equal(byName.get('nsh').invocation.userInvocable, false)
+  assert.equal(byName.get('nsh').path, '/w/.dsh/skills/nsh/SKILL.md', '候选要保留原始声明路径，卸载确认才有据可查')
 })
 
 test('the gate refuses a disabled skill by name, not just in the listing', async () => {
@@ -178,9 +180,9 @@ test('the gate refuses a disabled skill by name, not just in the listing', async
   const loaded = await provider.get(denied, {})
   assert.equal(loaded, undefined, '按名加载也要拒绝')
 
-  const allowed = rows.find((row) => row.name === 'gpui-kit')
-  const body = await provider.get(allowed, {})
-  assert.equal(body.name, 'gpui-kit', '放行的仍能加载')
+  // 放行项交回外层：门控没有它的候选，宿主的 get 会选中 filesystem 那条。
+  assert.equal(rows.find((row) => row.name === 'gpui-kit'), undefined, '放行项不在门控里重复')
+  assert.equal((await ctx.skills.get('gpui-kit')).name, 'gpui-kit', '外层目录仍能按名加载')
 })
 
 test('the gate is not attached to this plugin\'s own sessions', async () => {

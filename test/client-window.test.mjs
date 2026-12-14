@@ -15,7 +15,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SOURCE = await readFile(join(HERE, '..', 'client.js'), 'utf8')
 const PAGE_SIZE = 8
 const MAX_PAGE = 200
-const SNAPSHOT = '/plastic-memories/snapshot?'
+const SNAPSHOT = '/note-it/snapshot?'
 
 /** 让 promise 链先走一段。 */
 const flush = () => new Promise((resolve) => setImmediate(resolve))
@@ -129,7 +129,7 @@ function fakeHost({ total = 13, members = 0, project = 0 } = {}) {
         },
       })
     }
-    if (path === '/plastic-memories/move') {
+    if (path === '/note-it/move') {
       const body = JSON.parse(init.body)
       revision += 1
       // 不在便签顺序里的 id 当作组合：组合块不分页，没有行号。
@@ -138,7 +138,7 @@ function fakeHost({ total = 13, members = 0, project = 0 } = {}) {
       order.splice(order.indexOf(body.targetId) + (body.side === 'after' ? 1 : 0), 0, body.id)
       return ok({ moved: true, rowIndex: order.indexOf(body.id), revision: 'r' + revision })
     }
-    if (path === '/plastic-memories/group') return ok({})
+    if (path === '/note-it/group') return ok({})
     return Promise.reject(new Error('unexpected request: ' + path))
   }
   const snapshots = () => calls.filter((call) => call.path.startsWith(SNAPSHOT)).map((call) => call.path.slice(SNAPSHOT.length))
@@ -283,7 +283,7 @@ test('先出发的重取晚回来，不会盖掉后取回的那一份', async ()
       const query = new URL(path, 'http://localhost').searchParams
       return new Promise((resolve) => { waiting.push({ resolve, page: pageOf(13, Number(query.get('offset')), Number(query.get('limit'))) }) })
     }
-    assert.equal(path, '/plastic-memories/move')
+    assert.equal(path, '/note-it/move')
     return ok({ moved: true })
   }
   const { act } = mountPanel({ fetch, data: pageOf(13, 0, PAGE_SIZE, 'r1'), states })
@@ -358,7 +358,7 @@ test('换位落在窗口之内，或者拖的是组合、组内成员时，窗�
   // 回执里没有行号（旧版服务端）时同样不动窗口。
   const legacy = fakeHost({ total: 21 })
   const legacyStates = []
-  const legacyFetch = (path, init = {}) => (path === '/plastic-memories/move' ? ok({ moved: true }) : legacy.fetch(path, init))
+  const legacyFetch = (path, init = {}) => (path === '/note-it/move' ? ok({ moved: true }) : legacy.fetch(path, init))
   const { act: legacyAct } = mountPanel({ fetch: legacyFetch, data: pageOf(21, 0, PAGE_SIZE, 'r1'), states: legacyStates })
   await legacyAct.move({ id: 'note_0', side: 'after', targetId: 'note_15', targetKind: 'note', groupId: null })
   assert.deepEqual(legacy.snapshots(), ['offset=0&limit=8'])
@@ -394,9 +394,9 @@ test('组合成员和项目便签跟着窗口走：加载更多、写入之后�
   assert.equal(lastState(states).project.notes.items.length, 20)
 })
 
-test('三个「加载更多」是同一个动作；成员不再在组件里另存一份', () => {
+test('便签、目标与成员的「加载更多」都只加大窗口，成员不在组件里另存一份', () => {
   assert.ok(/onClick: act\.loadMore \}, '加载更多'\)/.test(SOURCE), '便签列表的加载更多加大窗口')
-  assert.ok(/onClick: act\.loadMore \}, '加载更多项目便签'\)/.test(SOURCE), '项目便签的加载更多加大窗口')
+  assert.ok(/fetchPage\(list\.nextPage, false\)/.test(SOURCE), '目标区的加载更多翻下一页')
   assert.ok(/onClick: props\.onMoreMembers \}, '加载更多成员'\)/.test(SOURCE), '成员的加载更多加大窗口')
   assert.ok(/onMoreMembers: act\.loadMore,/.test(SOURCE), '成员的加载更多走同一个动作')
   for (const gone of ['setLoaded', 'loadMembers', 'loadGroupMembers', 'loadMoreProjectNotes', 'loadMoreNotes', "action: 'members'", "subAction: 'page'"]) {
@@ -404,68 +404,3 @@ test('三个「加载更多」是同一个动作；成员不再在组件里另�
   }
 })
 
-test('待审卡片并列显示完成依据与提案，批准只调用便签路由', async () => {
-  const proposal = '整理下一批记录：' + '不截断的正文'.repeat(28)
-  const criteria = '核对输出的每条记录'
-  const evidence = '上一批的结果逐条核对无误'
-  const draft = { id: 'b', kind: 'goal', title: '下一批', status: 'draft', version: 3, previousId: 'a', criteria,
-    preview: proposal.slice(0, 120), review: { body: proposal, previous: { title: '上一批', evidence } } }
-  const data = { ...pageOf(0, 0, PAGE_SIZE, 'r1'), project: { enabled: true, notes: { total: 2, items: [draft] } } }
-  const calls = [], states = []
-  const active = { ...draft, status: 'active', version: 4, review: undefined }
-  const { renderProject } = mountPanel({ data, states, fetch(path, init) {
-    calls.push({ path, body: init?.body ? JSON.parse(init.body) : null })
-    if (path === '/plastic-memories/project') return ok({ notes: [active] })
-    if (path.startsWith(SNAPSHOT)) return ok({ ...data, project: { ...data.project, notes: { total: 1, items: [active] } } })
-    throw new Error('unexpected request: ' + path)
-  } })
-  const tree = renderProject()
-  const review = elementOf(tree, n => n.props?.style?.gridTemplateColumns?.startsWith('repeat(auto-fit'))
-  assert.ok(review)
-  for (const text of [evidence, proposal, criteria]) assert.ok(elementOf(review, n => n.type === 'pre' && n.children[0] === text))
-  const approve = elementOf(tree, n => n.type?.name === 'Btn' && n.children[0] === '批准')
-  assert.ok(approve && !approve.props.disabled)
-  assert.ok(elementOf(tree, n => n.type?.name === 'Btn' && n.children[0] === '驳回'))
-  approve.props.onClick()
-  await flush()
-  assert.deepEqual(calls.filter(c => !c.path.startsWith(SNAPSHOT)), [{ path: '/plastic-memories/project',
-    body: { action: 'note', subAction: 'approve', session: null, id: 'b', expectedVersion: 3 } }])
-  assert.equal(lastState(states).project.notes.items[0].status, 'active')
-})
-
-test('目标版本冲突保留本地正文与验收条件，不自动重试', async () => {
-  const draft = { id: 'b', kind: 'goal', title: '待审核目标', body: '原草稿正文', criteria: '原验收条件', status: 'draft', version: 3 }
-  const newer = { ...draft, title: '另一窗口标题', body: '另一窗口正文', criteria: '另一窗口验收', version: 4 }
-  const data = { ...pageOf(0, 0, PAGE_SIZE, 'r1'), project: { enabled: true, notes: { total: 1, items: [
-    { ...draft, review: { body: draft.body, previous: null } },
-  ] } } }
-  const calls = []
-  const { renderProject } = mountPanel({ data, fetch(path, init) {
-    assert.equal(path, '/plastic-memories/project', '不能刷新整个窗口而丢弃编辑状态')
-    const payload = JSON.parse(init.body)
-    calls.push(payload)
-    if (payload.subAction === 'get') return ok({ note: calls.length === 1 ? draft : newer })
-    assert.equal(payload.subAction, 'update')
-    return Promise.resolve({ ok: false, status: 409, json: async () => ({ code: 'conflict', message: '便签已被其他改动更新，请刷新后再试' }) })
-  } })
-  const button = (tree, label) => elementOf(tree, n => n.type?.name === 'Btn' && n.children[0] === label)
-  const field = (tree, placeholder) => elementOf(tree, n => n.props?.placeholder === placeholder)
-  button(renderProject(), '编辑').props.onClick()
-  await flush()
-  const edit = renderProject()
-  for (const [name, value] of [['正文', '我的正文尚未保存'], ['验收条件', '我的验收条件尚未保存']]) {
-    assert.equal(field(edit, name).props.disabled, false)
-    field(edit, name).props.onChange({ target: { value } })
-  }
-  button(renderProject(), '保存').props.onClick()
-  await flush()
-  assert.deepEqual(calls.map(c => c.subAction), ['get', 'update', 'get'])
-  const sent = calls[1]
-  assert.deepEqual({ id: sent.id, body: sent.body, criteria: sent.criteria, version: sent.expectedVersion },
-    { id: 'b', body: '我的正文尚未保存', criteria: '我的验收条件尚未保存', version: 3 })
-  const conflicted = renderProject()
-  assert.equal(field(conflicted, '正文').props.value, sent.body)
-  assert.equal(field(conflicted, '验收条件').props.value, sent.criteria)
-  assert.equal(button(conflicted, '已冲突').props.disabled, true)
-  assert.ok(elementOf(conflicted, n => n.children?.some(child => typeof child === 'string' && child.includes(newer.body) && child.includes('你的草稿还在'))))
-})

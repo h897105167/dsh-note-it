@@ -1,17 +1,16 @@
 /**
- * 浏览器侧：deepseek-plastic-memories 的「记忆」面板。
+ * 浏览器侧：DSH-NOTE-IT 的「便签 / 目标」面板。
  *
  * 三条来自第一版审查的硬约束：
  *
  * 1. 事件契约统一为「返回 Promise 的惰性函数」：点击永远传 () => Promise，
  *    不会把 Promise 当函数调用（第一版的 action() 会直接抛 TypeError）。
- * 2. 分页是累计的：点「加载更多」（便签、组合成员、项目便签是同一个动作）是在把窗口
- *    （要取的行数）拉大，之后每一次重取——首屏、写入之后、加载更多——都取回整个窗口。
- *    列表只会变长，不会缩回首屏那一页；换位之后被拖的那一张便签一定还在列表里。
+ * 2. 分页是累计的：点「加载更多」是在把窗口（要取的行数）拉大，之后每一次
+ *    重取——首屏、写入之后、加载更多——都取回整个窗口。
  * 3. 正文按需取：列表只拿标题与预览，点开某一条才请求正文。
  */
 window.__ModuleLoader__.load({
-  id: 'deepseek-plastic-memories',
+  id: 'dsh-note-it',
   factory: function (require) {
     var module = { exports: {} }
     var exports = module.exports
@@ -21,7 +20,7 @@ window.__ModuleLoader__.load({
     var ReactDOM = require('react-dom')
 
     var e = React.createElement
-    var PANEL_ID = 'plastic-memories'
+    var PANEL_ID = 'dsh-note-it'
     var PAGE_SIZE = 8
     // 服务端单页的上限（index.mjs 的 pageOf 把 limit 夹到 200）。窗口比它大就分几次取。
     var MAX_PAGE = 200
@@ -40,6 +39,9 @@ window.__ModuleLoader__.load({
           if (response.ok) return payload
           var error = new Error(payload.message || response.status + ' ' + response.statusText)
           error.code = payload.code
+          error.status = response.status
+          // 限流恢复时间是服务端算好的；丢掉它，面板就只能说「稍后再试」。
+          if (payload.retryAt) error.retryAt = payload.retryAt
           throw error
         })
       })
@@ -47,16 +49,16 @@ window.__ModuleLoader__.load({
 
     /**
      * 读一页快照；session 决定后端管理哪个工作区，limit 是这一页最多几行。
-     * 服务端拿同一个 limit 决定每个组合预带几名成员、项目便签带几条，所以便签行、
-     * 组合成员、项目便签共用面板里的那一个窗口。
+     * 服务端拿同一个 limit 决定每个组合预带几名成员，所以便签行与
+     * 组合成员共用面板里的那一个窗口。
      */
     function snapshot(sessionId, offset, limit) {
       var params = new URLSearchParams({ offset: String(offset), limit: String(limit) })
       if (sessionId) params.set('session', sessionId)
-      return fetch('/plastic-memories/snapshot?' + params.toString(), { credentials: 'same-origin' })
+      return fetch('/note-it/snapshot?' + params.toString(), { credentials: 'same-origin' })
         .then(function (response) {
           return response.json().catch(function () { return {} }).then(function (payload) {
-            if (!response.ok) throw new Error(payload.message || '读取记忆失败')
+            if (!response.ok) throw new Error(payload.message || '读取便签失败')
             return payload
           })
         })
@@ -107,10 +109,10 @@ window.__ModuleLoader__.load({
       return next()
     }
 
-    var STYLE_ID = 'plastic-memories-style'
+    var STYLE_ID = 'dsh-note-it-style'
 
     /** 面板偏好的存储键。只放 UI 偏好，不放记忆正文。 */
-    var SETTINGS_KEY = 'plastic-memories:settings:v1'
+    var SETTINGS_KEY = 'dsh-note-it:settings:v1'
 
     /**
      * 读面板偏好。坏 JSON / 隐私模式都按默认值处理，不让一个设置把面板弄挂。
@@ -796,14 +798,6 @@ window.__ModuleLoader__.load({
       .pm-note__edit { margin-top: 7px; }
       .pm-note__title[role="button"] { cursor: pointer; }
       .pm-note__title[role="button"]:hover { color: var(--pm-ink); }
-      .pm-project-entry {
-        display: flex; align-items: center; gap: 7px; width: 100%; margin: 0 0 8px;
-        padding: 7px 9px; border: 1px dashed var(--pm-line); border-radius: 10px;
-        background: var(--pm-surface); color: var(--pm-dim);
-        font: inherit; font-size: 11.5px; line-height: 1.5; text-align: left; cursor: pointer;
-      }
-      .pm-project-entry:hover { color: var(--pm-ink); border-color: var(--pm-violet-line); }
-      .pm-project-entry b { color: var(--pm-ink); font-weight: 600; }
       .pm-refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
       .pm-ref {
         max-width: 100%; padding: 1px 6px; border-radius: 5px; cursor: pointer;
@@ -1146,7 +1140,7 @@ window.__ModuleLoader__.load({
       }
       .pm-fold:hover { color: var(--pm-ink); background: var(--pm-surface-2); }
       .pm-fold:focus-visible { outline: 1px solid var(--pm-violet-line); outline-offset: 1px; }
-      /* 项目便签的「编辑 / 删除」挂在卡片头上；卡片本身不是 .pm-note，补一条
+      /* 卡片的「编辑 / 删除」挂在卡片头上；卡片本身不是 .pm-note，补一条
          悬停 / 聚焦显示规则，否则按钮永远 opacity:0，看起来像不能编辑。 */
       .pm-card:hover .pm-note__acts, .pm-card:focus-within .pm-note__acts { opacity: 1; }
       .pm-card[data-off="true"] .pm-note__title,
@@ -3070,7 +3064,7 @@ window.__ModuleLoader__.load({
       var modes = e('section', { key: 'modes', className: 'pm-block', 'data-open': 'true' },
         e('div', { className: 'pm-block__head' },
           e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
-            e('span', { className: 'pm-block__title' }, '记忆预设'),
+            e('span', { className: 'pm-block__title' }, '便签预设'),
             e('span', { className: 'pm-block__meta' }, active === null ? '没有生效的预设' : '当前 · ' + active.name)),
           e('div', { className: 'pm-block__acts' },
             e(Btn, { key: 'm', small: true, variant: 'ghost', onClick: function () { setManage(!manage) } }, manage ? '收起' : '管理'),
@@ -3118,23 +3112,6 @@ window.__ModuleLoader__.load({
         onFocus: props.onFocus, onBlur: props.onBlur,
       })
 
-      // 项目便签按工作区作用域存放，不属于全局便签库；这里只给一个入口和计数，
-      // 免得用户建完「测试标签」后在便签页翻来翻去找不到。
-      var projectNoteCount = d.project !== null && d.project !== undefined && d.project.notes
-        ? Number(d.project.notes.total) || 0
-        : 0
-      var projectEntry = projectNoteCount > 0 && typeof props.onOpenProject === 'function'
-        ? e('button', {
-          key: 'pj', type: 'button', className: 'pm-project-entry',
-          onClick: props.onOpenProject,
-          title: '项目便签只对当前工作区生效；点这里去「项目」页查看与编辑',
-        },
-        e('span', { key: 'i', 'aria-hidden': 'true' }, '◆'),
-        e('span', { key: 't' }, '项目便签 · 当前工作区 ', e('b', { key: 'n' }, String(projectNoteCount)), ' 条'),
-        e('span', { key: 'sp', style: { flex: 1 } }),
-        e('span', { key: 'go' }, '去「项目」页查看 →'))
-        : null
-
       var composeBlock = e(Fold, {
         key: 'compose', title: '新建便签', open: d.notes.total === 0,
         meta: '标题只给你看，注入只用正文',
@@ -3174,7 +3151,7 @@ window.__ModuleLoader__.load({
       // 全选/全不选作用于“当前预设里全部已安装技能”，不是屏幕上渲染出来的那几行。
       // 这一块已迁到「系统」页：技能属于装配，不属于便签流。
 
-      return e('div', { className: 'pm-scroll', ref: scrollRef }, [modes, projectEntry, flow, composeBlock])
+      return e('div', { className: 'pm-scroll', ref: scrollRef }, [modes, flow, composeBlock])
     }
 
     /**
@@ -3233,7 +3210,7 @@ window.__ModuleLoader__.load({
         }
         setLoading(true)
         setError('')
-        call('/plastic-memories/history', { session: sid() }).then(function (payload) {
+        call('/note-it/history', { session: sid() }).then(function (payload) {
           setLoading(false)
           if (payload.ok !== true) {
             setData(null)
@@ -3255,7 +3232,7 @@ window.__ModuleLoader__.load({
        */
       function loadTags() {
         if (sid() === '') return
-        call('/plastic-memories/labels', { session: sid(), action: 'list' }).then(function (payload) {
+        call('/note-it/labels', { session: sid(), action: 'list' }).then(function (payload) {
           if (payload.ok !== true) return
           setTags(payload)
         }).catch(function () {
@@ -3277,7 +3254,7 @@ window.__ModuleLoader__.load({
         if (!jobActive) return undefined
         var timer = window.setInterval(function () {
           setClock(Date.now())
-          call('/plastic-memories/label', { action: 'status', session: sid() }).then(function (payload) {
+          call('/note-it/label', { action: 'status', session: sid() }).then(function (payload) {
             if (payload.ok !== true) return
             // 收下标签=这一单结束了：把勾选和提示词清掉，下一段对话不用先手动取消勾选。
             // 空结果/失败/取消都保留，用户可以改提示词重来。
@@ -3348,7 +3325,7 @@ window.__ModuleLoader__.load({
         notify('', '')
         sweptS.current = false
         setClock(Date.now())
-        call('/plastic-memories/label', {
+        call('/note-it/label', {
           action: 'run', session: sid(), turns: sel, prompt: prompt,
         }).then(function (payload) {
           if (payload.ok !== true) { notify(payload.reason || payload.message || '生成失败', 'warn'); return }
@@ -3364,7 +3341,7 @@ window.__ModuleLoader__.load({
 
       /** 取消正在跑的一单。 */
       function cancel() {
-        call('/plastic-memories/label', { action: 'cancel', session: sid() }).then(function (payload) {
+        call('/note-it/label', { action: 'cancel', session: sid() }).then(function (payload) {
           if (payload.ok !== true) return
           setTags(function (prev) {
             var base = prev === null ? {} : prev
@@ -3383,7 +3360,7 @@ window.__ModuleLoader__.load({
        * @returns {void}
        */
       function removeTag(id) {
-        call('/plastic-memories/labels', { action: 'remove', session: sid(), id: id }).then(function (payload) {
+        call('/note-it/labels', { action: 'remove', session: sid(), id: id }).then(function (payload) {
           if (payload.ok !== true) return
           setTags(function (prev) {
             var base = prev === null ? {} : prev
@@ -3866,16 +3843,12 @@ window.__ModuleLoader__.load({
       if (skills === null || skills === undefined) return null
       var installed = Array.isArray(skills.installed) ? skills.installed : []
       var enabled = Array.isArray(skills.enabled) ? skills.enabled : []
-      var missing = Array.isArray(skills.missing) ? skills.missing : []
       var onCount = 0
       for (var i = 0; i < installed.length; i += 1) if (enabled.indexOf(installed[i]) >= 0) onCount += 1
       return e(Fold, {
         key: 'skills', title: '技能开关', open: false,
         meta: onCount + ' / ' + installed.length + ' 已启用',
       },
-        missing.length > 0
-          ? e('div', { key: 'miss', className: 'pm-warn', style: { marginBottom: 6 } }, '已卸载的技能：' + missing.join('、'))
-          : null,
         e('div', { key: 'bulk', className: 'pm-modebar', style: { marginTop: 0, paddingTop: 0, borderTop: 0 } },
           e('span', { key: 't', className: 'pm-tiny' }, '当前预设共 ' + installed.length + ' 个已安装技能'),
           e('span', { key: 'sp', style: { flex: 1 } }),
@@ -3904,7 +3877,7 @@ window.__ModuleLoader__.load({
     /**
      * 来源页：把系统提示词、AGENTS.md、工具声明拆成的便签摆在一起。
      *
-     * 页面只调 `/plastic-memories/sources`；不写记忆库，不碰磁盘上的指令文件。
+     * 页面只调 `/note-it/sources`；不写记忆库，不碰磁盘上的指令文件。
      * 首次打开自动扫一次，之后按动作的返回结果就地更新。
      */
     function SourcePage(props) {
@@ -3975,7 +3948,7 @@ window.__ModuleLoader__.load({
         if (force === true) setScanning(true)
         setError('')
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: force === true ? 'scan' : 'list',
           session: props.session || '',
         }).then(function (payload) {
@@ -4002,7 +3975,7 @@ window.__ModuleLoader__.load({
         // 其他页改了 AGENTS.md 再切回来会重新读；这里不跟 revision，避免每次
         // 记忆写入都触发一次全量来源扫描。
         if (props.active === true) load(data === null)
-      }, [props.active, props.session, props.modeId])
+      }, [props.active, props.session, props.modeId, props.hostFingerprint])
 
       function begin(row) {
         if (saving) return
@@ -4016,7 +3989,7 @@ window.__ModuleLoader__.load({
         if (draft.trim() === '') { setNote('正文不能为空；要停用请用开关。'); return }
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'update', session: props.session || '', key: row.key, body: draft, enabled: true,
         }).then(function (payload) {
           setSaving(false)
@@ -4035,7 +4008,7 @@ window.__ModuleLoader__.load({
         if (saving) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'toggle', session: props.session || '', key: row.key, enabled: row.enabled !== true,
         }).then(function (payload) {
           setSaving(false)
@@ -4052,7 +4025,7 @@ window.__ModuleLoader__.load({
         if (saving) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'reset', session: props.session || '', key: row.key,
         }).then(function (payload) {
           setSaving(false)
@@ -4075,7 +4048,7 @@ window.__ModuleLoader__.load({
         if (typeof window !== 'undefined' && !window.confirm('彻底删除「' + row.title + '」？\n\n文件不会被删除；重新扫描也不会再生成这一条，删除后不能恢复。')) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'delete', session: props.session || '', key: row.key,
         }).then(function (payload) {
           setSaving(false)
@@ -4097,7 +4070,7 @@ window.__ModuleLoader__.load({
         if (name === '' || name === (row.label || row.title)) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'rename-instruction', session: props.session || '', key: row.key, label: name,
         }).then(function (payload) {
           setSaving(false)
@@ -4119,7 +4092,7 @@ window.__ModuleLoader__.load({
         if (target === null || target === undefined) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'move-instruction', session: props.session || '', key: row.key,
           targetKey: target.key, side: delta < 0 ? 'before' : 'after',
         }).then(function (payload) {
@@ -4145,7 +4118,7 @@ window.__ModuleLoader__.load({
         }
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'create', session: props.session || '',
           type: 'instructions', title: fresh.title.trim(), body: fresh.body,
           fileId: fresh.fileId,
@@ -4328,7 +4301,7 @@ window.__ModuleLoader__.load({
         if (!submit) return
         setSaving(true)
         setNote('')
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: 'move', session: props.session || '', key: key,
           targetKey: target.key, side: target.side,
         }).then(function (payload) {
@@ -4445,7 +4418,7 @@ window.__ModuleLoader__.load({
               groups.push({
                 key: 'ins:' + pathKeyValue,
                 title: items[0].display !== '' ? items[0].display : pathKeyValue,
-                meta: scope + ' · ' + items.length + ' 节',
+                meta: scope + ' · ' + items.length + ' 段',
                 rows: items,
               })
             }
@@ -4683,13 +4656,13 @@ window.__ModuleLoader__.load({
       var now = nowS[0], setNow = nowS[1]
 
       function load() {
-        call('/plastic-memories/probe', { action: 'status' }).then(function (payload) {
+        call('/note-it/probe', { action: 'status' }).then(function (payload) {
           setStatus(payload)
           if (prompt === '') setPrompt(payload.config.prompt)
           if (selection === '') setSelection(payload.config.provider !== '' && payload.config.model !== ''
             ? payload.config.provider + '|' + payload.config.model : '')
         }).catch(function (failure) { setError(failure.message) })
-        call('/plastic-memories/models').then(function (payload) {
+        call('/note-it/models').then(function (payload) {
           setModels(payload.models || [])
         }).catch(function () {})
       }
@@ -4699,7 +4672,7 @@ window.__ModuleLoader__.load({
         if (status === null || status.running === null) return undefined
         var timer = setInterval(function () {
           setNow(Date.now())
-          call('/plastic-memories/probe', { action: 'status' }).then(function (payload) {
+          call('/note-it/probe', { action: 'status' }).then(function (payload) {
             setStatus(payload)
           }).catch(function () {})
         }, 1600)
@@ -4712,7 +4685,7 @@ window.__ModuleLoader__.load({
         setError('')
         setNote('')
         var parts = selection.split('|')
-        call('/plastic-memories/probe', {
+        call('/note-it/probe', {
           action: 'run', prompt: prompt,
           provider: parts[0] || '', model: parts[1] || '',
         }).then(function (payload) {
@@ -4726,14 +4699,14 @@ window.__ModuleLoader__.load({
       }
 
       function cancel() {
-        call('/plastic-memories/probe', { action: 'cancel' }).then(function (payload) {
+        call('/note-it/probe', { action: 'cancel' }).then(function (payload) {
           setStatus(payload)
         }).catch(function (failure) { setError(failure.message) })
       }
 
       function saveConfig() {
         var parts = selection.split('|')
-        call('/plastic-memories/probe', {
+        call('/note-it/probe', {
           action: 'configure', prompt: prompt, provider: parts[0] || '', model: parts[1] || '',
         }).then(function (payload) {
           setStatus(payload)
@@ -4859,7 +4832,7 @@ window.__ModuleLoader__.load({
       var note = noteS[0], setNote = noteS[1]
 
       function load() {
-        call('/plastic-memories/labels', { action: 'settings' }).then(function (payload) {
+        call('/note-it/labels', { action: 'settings' }).then(function (payload) {
           setList({ loading: false, error: '', settings: payload.settings || { prompt: '' }, defaultPrompt: payload.defaultPrompt || '', skill: payload.skill || null })
           setDraft(payload.settings && typeof payload.settings.prompt === 'string' ? payload.settings.prompt : '')
         }).catch(function (failure) {
@@ -4876,7 +4849,7 @@ window.__ModuleLoader__.load({
       function save(text) {
         setBusy(true)
         setNote('')
-        call('/plastic-memories/labels', { action: 'save-settings', prompt: text }).then(function (payload) {
+        call('/note-it/labels', { action: 'save-settings', prompt: text }).then(function (payload) {
           setBusy(false)
           if (payload.ok !== true) { setNote(payload.reason || payload.message || '保存失败'); return }
           var next = payload.settings && typeof payload.settings.prompt === 'string' ? payload.settings.prompt : ''
@@ -4894,7 +4867,7 @@ window.__ModuleLoader__.load({
           e('div', { key: 't', className: 'pm-block__toggle', style: { cursor: 'default', alignItems: 'flex-start' } },
             e('span', { className: 'pm-block__title' }, '标签提示词'),
             e('span', { className: 'pm-block__meta' }, saved.trim() === '' ? '默认' : '已改过')),
-          e(Chip, { key: 'c', tone: 'magenta', dot: false }, '随记忆库')),
+          e(Chip, { key: 'c', tone: 'magenta', dot: false }, '随便签库')),
         e('div', { className: 'pm-block__body' },
           e('div', { key: 'd', className: 'pm-tiny', style: { lineHeight: 1.6 } },
             '历史页生成标签时用这段；留空就用插件自带的默认提示词。输出格式由 skill 固定，不受这里影响。'),
@@ -4943,9 +4916,9 @@ window.__ModuleLoader__.load({
     /**
      * 项目页里的 AGENTS.md：项目根与子目录的指令文件从系统页搬过来。
      *
-     * 和系统页共用同一个 `/plastic-memories/sources` 视图：扫描仍然只有服务端
-     * 一份，项目页只筛 `scope === 'project'` 的行。项目记忆总开关关闭时也显示，
-     * 因为 AGENTS.md 是否存在与「要不要项目记忆」是两件事。
+     * 和系统页共用同一个 `/note-it/sources` 视图：扫描仍然只有服务端
+     * 一份，项目页只筛 `scope === 'project'` 的行。项目总开关关闭时也显示，
+     * 因为 AGENTS.md 是否存在与「要不要管理这个项目」是两件事。
      *
      * @param {object} props - session/active/modeId/onChanged/onJump/onFocus/onBlur。
      * @returns {object} 卡片。
@@ -4974,7 +4947,7 @@ window.__ModuleLoader__.load({
         // 直接返回会让项目卡永远停在“读取中”。
         if (inflight.current) return
         inflight.current = true
-        call('/plastic-memories/sources', {
+        call('/note-it/sources', {
           action: force === true ? 'scan' : 'list',
           session: props.session || '',
         }).then(function (payload) {
@@ -5014,7 +4987,7 @@ window.__ModuleLoader__.load({
 
       function toggle(row) {
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'toggle', session: props.session || '', key: row.key,
             enabled: row.enabled !== true, modeId: props.modeId || '',
           })
@@ -5031,7 +5004,7 @@ window.__ModuleLoader__.load({
       function save(row) {
         if (draft.trim() === '') { setNote('正文不能为空；要停用请用开关。'); return Promise.resolve(null) }
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'update', session: props.session || '', key: row.key,
             body: draft, enabled: true, modeId: props.modeId || '',
           })
@@ -5049,7 +5022,7 @@ window.__ModuleLoader__.load({
 
       function reset(row) {
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'reset', session: props.session || '', key: row.key, modeId: props.modeId || '',
           })
         })
@@ -5058,7 +5031,7 @@ window.__ModuleLoader__.load({
       function remove(row) {
         if (!window.confirm('彻底删除「' + row.title + '」？\n\nAGENTS.md 文件本身不会改；重新扫描也不会再生成本条。')) return Promise.resolve(null)
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'delete', session: props.session || '', key: row.key,
           })
         })
@@ -5070,7 +5043,7 @@ window.__ModuleLoader__.load({
         var label = next.trim()
         if (label === '') { setNote('标签名不能为空'); return Promise.resolve(null) }
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'rename-instruction', session: props.session || '', key: row.key, label: label,
           })
         })
@@ -5082,7 +5055,7 @@ window.__ModuleLoader__.load({
         var target = siblings[at + delta]
         if (target === undefined) return Promise.resolve(null)
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'move-instruction', session: props.session || '', key: row.key,
             targetKey: target.key, side: delta < 0 ? 'before' : 'after',
           })
@@ -5093,7 +5066,7 @@ window.__ModuleLoader__.load({
         if (fresh.fileId === '') { setNote('先选一个项目 AGENTS.md；未创建的文件也可以选。'); return Promise.resolve(null) }
         if (fresh.title.trim() === '' || fresh.body.trim() === '') { setNote('标题和正文都要填；空指令块不会注入。'); return Promise.resolve(null) }
         return run(function () {
-          return call('/plastic-memories/sources', {
+          return call('/note-it/sources', {
             action: 'create', session: props.session || '', type: 'instructions',
             fileId: fresh.fileId, title: fresh.title.trim(), body: fresh.body,
           })
@@ -5133,7 +5106,7 @@ window.__ModuleLoader__.load({
             e('div', { key: 't', className: 'pm-block__toggle', style: { cursor: 'default' } },
               e('span', { className: 'pm-block__title' }, '项目 AGENTS.md'),
               e('span', { className: 'pm-block__meta' },
-                rows.length === 0 ? '还没有从项目里的 AGENTS.md 扫到段落' : rows.length + ' 节 · 项目 ' + groups.length + ' 个文件')),
+                rows.length === 0 ? '还没有从项目里的 AGENTS.md 扫到段落' : rows.length + ' 段 · 项目 ' + groups.length + ' 个文件')),
             e(Chip, { key: 'c', tone: 'cyan', dot: false }, '随工作区'),
             e(Btn, {
               key: 'fresh', small: true, variant: 'ghost', disabled: saving,
@@ -5184,7 +5157,7 @@ window.__ModuleLoader__.load({
                   return e('div', { key: 'ag:' + group.key },
                     e('div', { className: 'pm-source__grouphead' },
                       e('span', { className: 'pm-source__grouptitle', style: { fontFamily: 'inherit', fontSize: '11px' } }, first.display || group.key),
-                      e('span', { className: 'pm-source__groupmeta' }, group.rows.length + ' 节')),
+                      e('span', { className: 'pm-source__groupmeta' }, group.rows.length + ' 段')),
                     group.rows.map(function (row) {
                       return e(SourceRow, {
                         key: row.key, row: row,
@@ -5216,316 +5189,36 @@ window.__ModuleLoader__.load({
                 }))))
     }
 
-    /** 项目页：总开关、技能覆盖、AGENTS.md 标签、项目便签。 */
+    /** 工作区页：项目管理总开关、技能覆盖与 AGENTS.md 标签。 */
+    /**
+     * 工作区设置：项目管理开关、项目技能覆盖、项目 AGENTS.md。
+     *
+     * 约束 / 目标便签与复盘已在 v3 移除；项目页只剩「每个工作区自己的技能设置」。
+     *
+     * @param {object} props - data / act / session 等。
+     * @returns {object} React 元素。
+     */
     function ProjectPage(props) {
       var d = props.data
       var act = props.act
-      var p = d.project
-      var draftS = React.useState({ title: '', body: '', kind: 'constraint', locations: '', reason: '', criteria: '' })
-      var draft = draftS[0], setDraft = draftS[1]
-      // 手动新建：AI 写的便签之外，留一条人能自己维护的入口。
-      var createS = React.useState(false)
-      var creating = createS[0], setCreating = createS[1]
-      var createBusyS = React.useState(false)
-      var createBusy = createBusyS[0], setCreateBusy = createBusyS[1]
-      // 点标题改名：编辑表单打开后把焦点落到标题输入框。
-      var titleRef = React.useRef(null)
-      // 代码片段查看器：null 表示收起；确认位置前只显示路径。
-      var snipS = React.useState(null)
-      var snip = snipS[0], setSnip = snipS[1]
-      var queryS = React.useState(''), hitsS = React.useState(null), querySeq = React.useRef(0)
-      React.useEffect(function () {
-        queryS[1](''); hitsS[1](null)
-        return function () { ++querySeq.current }
-      }, [props.session, d.workspace])
-      function lookup(text) {
-        var query = text.trim(), ref = parseRef(query) || { path: query }, seq = ++querySeq.current
-        queryS[1](query); hitsS[1]({ message: '查询中…' })
-        call('/plastic-memories/project', Object.assign({ action: 'lookup', session: props.session || '' }, ref)).then(function (result) {
-          if (seq === querySeq.current) hitsS[1](result)
-        }, function (failure) { if (seq === querySeq.current) hitsS[1]({ message: failure.message }) })
-      }
-      function locationLabel(ref) {
-        return ref.path + (ref.stale ? '（需重新绑定）' : ':' + ref.line + (ref.endLine && ref.endLine !== ref.line ? '-' + ref.endLine : ''))
-      }
-      function rebind(note, from) {
-        var input = window.prompt('重新绑定到 工作区文件:起始行-结束行', '')
-        if (input === null) return
-        var to = parseRef(input)
-        if (!to) { act.warn('请输入有效的文件和行范围'); return }
-        act.updateProjectNote(note.id, undefined, undefined, undefined, { replace: [{ from: from, to: to }] }, note.version)
-      }
-      var snipSeq = React.useRef(0)
-      var editSeq = React.useRef(0)
-      // 项目便签的内联编辑：null 表示没有在编辑。列表只带标题与预览，正文在
-      // 点「编辑」时按需取一次，保存走 /project note update（版本递增）。
-      var editS = React.useState(null)
-      var edit = editS[0], setEdit = editS[1]
-      // 点标题进来时，等正文详情回来、输入框解锁后再聚焦；只做一次，之后打字
-      // 不能反复 select。依赖只看 id / ready / focusTitle 三个原语。
-      var editId = edit === null ? '' : edit.id
-      var editReady = edit !== null && edit.ready === true
-      var focusWanted = edit !== null && edit.focusTitle === true
-      React.useEffect(function () {
-        if (focusWanted !== true || editReady !== true) return
-        var node = titleRef.current
-        if (node !== null && typeof node.focus === 'function') {
-          node.focus()
-          if (typeof node.select === 'function') node.select()
-        }
-        setEdit(function (prev) {
-          return prev !== null && prev.focusTitle === true ? Object.assign({}, prev, { focusTitle: false }) : prev
-        })
-      }, [editId, editReady, focusWanted])
-
-      /** 把 `path:line` 解析成引用请求；路径里允许出现冒号以外的字符。 */
-      function parseRef(text) {
-        var raw = String(text || '').trim()
-        var cut = raw.lastIndexOf(':')
-        if (cut <= 0) return null
-        var range = raw.slice(cut + 1).split('-')
-        var line = Number(range[0]), end = Number(range[1])
-        if(range.length > 2 || (range.length===2 && (!Number.isInteger(end)||end<line))) return null
-        if (!Number.isInteger(line) || line < 1) return null
-        return { endLine:range.length===2?end:undefined, path: raw.slice(0, cut).replace(/^\.\//, ''), line: line }
-      }
-
-      /** 取一段代码；完整响应留给查看器，保存引用时再裁成四个字段。 */
-      function fetchSnippet(ref) {
-        return call('/plastic-memories/project', {
-          action: 'snippet', session: props.session || '',
-          path: ref.path, line: ref.line, endLine:ref.endLine, revision: ref.revision, snippet: ref.snippet,
-          before: ref.before, after: ref.after,
-        }).then(function (payload) {
-          return payload.snippet
-        })
-      }
-
-      /** 引用落盘只需要位置、版本、原文行和邻近上下文，不能把整段窗口塞进 notes.json。 */
-      function refOf(snippet) {
-        var lines = Array.isArray(snippet.lines) ? snippet.lines : []
-        var at = lines.findIndex(function (row) { return row.n === snippet.line })
-        function context(from, to) {
-          if (at < 0) return undefined
-          var picked = lines.slice(Math.max(0, from), Math.max(0, to)).map(function (row) { return row.text })
-          if (picked.length === 0) return undefined
-          return picked.every(function (text) { return typeof text === 'string' && text.length <= 300 }) ? picked : undefined
-        }
-        var before = context(at - 2, at)
-        var last = at + (snippet.endLine || snippet.line) - snippet.line
-        var after = context(last + 1, last + 3)
-        return Object.assign({
-          path: snippet.path, line: snippet.line, endLine:snippet.endLine,
-          revision: snippet.revision, snippet: snippet.snippet,
-        }, before === undefined ? {} : { before: before }, after === undefined ? {} : { after: after })
-      }
-
-      function openSnippet(ref) {
-        var seq = snipSeq.current + 1
-        snipSeq.current = seq
-        setSnip({ loading: true, path: ref.path, data: null, error: '' })
-        fetchSnippet(ref).then(function (next) {
-          if (seq !== snipSeq.current) return
-          setSnip({ loading: false, path: next.path, data: next, error: '' })
-          // 预览只读；只有「重新绑定」会显式修改持久化引用。
-        }).catch(function (failure) {
-          if (seq !== snipSeq.current) return
-          setSnip({ loading: false, path: ref.path, data: null, error: failure.message })
-        })
-      }
-
-      function closeSnippet() {
-        snipSeq.current += 1
-        setSnip(null)
-      }
-
-      /** 改正文与标题：先取单条正文，再在卡片里展开输入框，不再用 prompt 覆盖。 */
-      function startEdit(note, options) {
-        var wantTitle = options !== null && typeof options === 'object' && options.focusTitle === true
-        // 同一张已经在编辑：只把焦点拉回标题，不重新取详情、不重置草稿。
-        if (edit !== null && edit.id === note.id) {
-          if (wantTitle && edit.focusTitle !== true) {
-            setEdit(function (prev) {
-              return prev !== null && prev.id === note.id ? Object.assign({}, prev, { focusTitle: true }) : prev
-            })
-          }
-          return
-        }
-        // 另一条还有未保存的草稿时先问一句，别一点「编辑」就把用户写的字盖掉。
-        if (edit !== null && edit.id !== note.id) {
-          var dirty = edit.conflict === true
-            || String(edit.title || '') !== String(edit.loadedTitle || '')
-            || String(edit.body || '') !== String(edit.loadedBody || '')
-            || edit.criteria !== edit.loadedCriteria
-            || edit.reason !== edit.loadedReason
-          if (dirty && !window.confirm('修改尚未保存，切换到另一条会丢弃这份草稿。继续？')) return
-        }
-        var token = editSeq.current + 1
-        editSeq.current = token
-        setSnip(null)
-        setEdit({
-          id: note.id,
-          kind: note.kind,
-          token: token,
-          version: Number.isInteger(note.version) ? note.version : 1,
-          title: note.title, body: '', error: '', loading: true, saving: false, conflict: false, ready: false,
-          focusTitle: wantTitle,
-          loadedTitle: note.title, loadedBody: '',
-        })
-        call('/plastic-memories/project', {
-          action: 'note', subAction: 'get', session: props.session || '', id: note.id,
-        }).then(function (payload) {
-          setEdit(function (prev) {
-            if (prev === null || prev.id !== note.id || prev.token !== token) return prev
-            return Object.assign({}, prev, {
-              title: payload.note.title,
-              body: payload.note.body, criteria: payload.note.criteria, loadedCriteria: payload.note.criteria,
-              reason: payload.note.reason || '', loadedReason: payload.note.reason || '',
-              loadedTitle: payload.note.title,
-              loadedBody: payload.note.body,
-              version: Number.isInteger(payload.note.version) ? payload.note.version : prev.version,
-              loading: false, error: '', ready: true,
-            })
-          })
-        }).catch(function (failure) {
-          setEdit(function (prev) {
-            if (prev === null || prev.id !== note.id || prev.token !== token) return prev
-            return Object.assign({}, prev, { loading: false, ready: false, error: '读取失败：' + failure.message + '；请取消后重试' })
-          })
-        })
-      }
-
-      function patchEdit(patch) {
-        setEdit(function (prev) { return prev === null ? prev : Object.assign({}, prev, patch) })
-      }
-
-      /** 异步回包只能改发起它的那一条；用户已经切到另一条时不能误伤。 */
-      function patchEditFor(id, patch, token) {
-        setEdit(function (prev) {
-          if (prev === null || prev.id !== id) return prev
-          if (token !== undefined && prev.token !== token) return prev
-          return Object.assign({}, prev, patch)
-        })
-      }
-
-      /** 保存标题与正文：标题不能为空；失败保留草稿，不把用户写的东西丢掉。 */
-      function saveEdit() {
-        if (edit === null || edit.loading === true || edit.saving === true || edit.conflict === true || edit.ready !== true) return
-        var target = edit
-        var title = String(edit.title || '').trim()
-        if (title === '') { patchEdit({ error: '标题不能为空' }); return }
-        // 只提交真正改过的字段：旧数据里可能存在「有标题、正文为空」的便签，
-        // 只改标题时不能把空正文一起送去撞「正文不能为空」的校验。
-        var bodyChanged = String(edit.body || '') !== String(edit.loadedBody || '')
-        patchEdit({ saving: true, error: '' })
-        act.updateProjectNote(edit.id, title, bodyChanged ? edit.body : undefined, undefined, { criteria: edit.criteria, reason: edit.reason !== edit.loadedReason ? edit.reason : undefined }, edit.version, true).then(function () {
-          // 展开着的正文是父组件的缓存；保存后同步过去，卡片当场显示新内容，
-          // 不用先收起再点开。
-          if (typeof props.onNoteBody === 'function') props.onNoteBody(target.id, target.body)
-          setEdit(function (prev) {
-            return prev !== null && prev.id === target.id && prev.token === target.token ? null : prev
-          })
-        }).catch(function (failure) {
-          var message = String(failure && failure.message ? failure.message : '')
-          if (/已被其他改动/.test(message)) {
-            // 不偷偷刷新版本让用户再点一次就覆盖：把服务端现在的内容摆出来，
-            // 草稿留在输入框里，复制或取消由用户决定。
-            call('/plastic-memories/project', {
-              action: 'note', subAction: 'get', session: props.session || '', id: target.id,
-            }).then(function (payload) {
-              var preview = String(payload.note.body || '').slice(0, 120)
-              patchEditFor(target.id, {
-                saving: false,
-                conflict: true,
-                error: '便签已被其他改动更新。服务端现为「' + payload.note.title + '」：'
-                  + preview + (String(payload.note.body || '').length > 120 ? '…' : '')
-                  + '。你的草稿还在，复制后取消即可。',
-              }, target.token)
-            }).catch(function () {
-              patchEditFor(target.id, { saving: false, conflict: true, error: '便签已被其他改动更新；你的草稿还在，复制后取消即可。' }, target.token)
-            })
-            return
-          }
-          if (/已被删除/.test(message)) {
-            patchEditFor(target.id, { saving: false, conflict: true, error: '便签已被删除；你的草稿还在，复制后取消即可。' }, target.token)
-            return
-          }
-          patchEditFor(target.id, { saving: false, error: message || '保存失败，请重试' }, target.token)
-        })
-      }
-
-      /** 为一张便签追加引用：先读片段，拿到版本与原文行，再写回 refs。 */
-      function addRef(note) {
-        var text = window.prompt('引用位置（工作区相对路径:行号，例如 src/app.js:42）', '')
-        if (text === null) return
-        var ref = parseRef(text)
-        if (ref === null) { window.alert('格式应为 path:line'); return }
-        fetchSnippet(ref).then(function (next) {
-          return act.updateProjectNote(note.id, undefined, undefined, undefined, { add: [refOf(next)] })
-        }).catch(function (failure) { window.alert('引用失败：' + failure.message) })
-      }
-
-      /** 清空新建表单；失败时保留用户写的字，只收起成功后的那一次。 */
-      function resetDraft() {
-        setDraft({ title: '', body: '', kind: 'constraint', locations: '', reason: '', criteria: '' })
-      }
-
-      /** 手动新建一张项目便签：标题 / 类型 / 正文，写盘走与 AI 同一个路由。 */
-      function saveNew() {
-        if (creating !== true || createBusy === true) return
-        var title = String(draft.title || '').trim()
-        var body = String(draft.body || '').trim()
-        if (title === '') { act.warn('项目便签标题不能为空'); return }
-        if (body === '') { act.warn('项目便签正文不能为空'); return }
-        if (draft.kind !== 'goal' && !String(draft.reason || '').trim()) { act.warn('请填写误改风险的原因'); return }
-        var refs = draft.kind === 'goal' ? [] : String(draft.locations || '').split(/[,，\n]/).filter(function (value) { return value.trim() !== '' }).map(parseRef)
-        if (draft.kind !== 'goal' && refs.some(function (ref) { return !ref })) {
-          act.warn('代码位置格式不对：文件:起始行-结束行；留空也可以保存'); return
-        }
-        setCreateBusy(true)
-        act.createProjectNote({ title: title, body: body, kind: draft.kind, criteria: draft.criteria, reason: draft.reason, refs: refs }).then(function (result) {
-          setCreateBusy(false)
-          // act 失败会返回 null，原因已经进全局错误条；表单与草稿都留着。
-          if (result === null || result === undefined) return
-          setCreating(false)
-          resetDraft()
-        }, function () { setCreateBusy(false) })
-      }
-
-      /** 删除一张项目便签；正在编辑的那张要先把「草稿会丢」说清楚。 */
-      function deleteNoteCard(note) {
-        var editingThis = edit !== null && edit.id === note.id
-        var question = editingThis
-          ? '这张便签正在编辑，删除会丢弃草稿。确定删除「' + note.title + '」？'
-          : '删除项目便签「' + note.title + '」？'
-        if (!window.confirm(question)) return
-        // 先等服务端确认删除，再清草稿与展开正文：版本冲突或写盘失败时便签还在，
-        // 草稿不能先丢；act 失败返回 null，界面原样保留。
-        act.deleteProjectNote(note.id, Number.isInteger(note.version) ? note.version : 1).then(function (result) {
-          if (result === null || result === undefined) return
-          // 等回执期间用户可能已经取消了这张、改去编辑另一张；只清掉被删这张的草稿，
-          // 不能把后来那张的输入一起抹掉。
-          setEdit(function (prev) { return prev !== null && prev !== undefined && prev.id === note.id ? null : prev })
-          if (typeof act.closeProjectNote === 'function') act.closeProjectNote(note.id)
-        })
-      }
-
+      var p = d.project || {}
+      var out = []
 
       var head = e('section', { key: 'head', className: 'pm-block', 'data-open': 'true' },
         e('div', { className: 'pm-block__head' },
           e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
-            e('span', { className: 'pm-block__title' }, '项目管理'),
+            e('span', { className: 'pm-block__title' }, '工作区设置'),
             e('span', { className: 'pm-block__meta' }, p.enabled === true ? '仅当前工作区' : '已关闭')),
           e(Switch, {
             key: 'sw', checked: p.enabled === true, disabled: props.busy,
-            label: '项目管理（仅当前工作区）',
+            label: '工作区设置（仅当前工作区）',
             onChange: function () { act.toggleProject(p.enabled !== true) },
           })),
         e('div', { className: 'pm-block__body' },
           e('div', { className: 'pm-tiny', style: { lineHeight: 1.6 } },
             p.enabled === true
-              ? '注入项目便签与源码引用；便签由 AI 读取项目后维护，可单独覆盖技能开关。'
-              : '已关闭：不采集代码、不创建 .plame、不注入项目便签、不应用项目技能覆盖。')))
+              ? '当前工作区可以使用独立的技能覆盖，并单独管理项目内各层 AGENTS.md。'
+              : '已关闭：不创建 .plame、不应用工作区技能覆盖、不显示项目 AGENTS.md。')))
 
       var agentsCard = e(ProjectAgentsCard, {
         key: 'agents', session: props.session, active: props.active === true,
@@ -5533,59 +5226,36 @@ window.__ModuleLoader__.load({
         onChanged: props.onChanged, onJump: props.onJump, onFocus: props.onFocus, onBlur: props.onBlur,
       })
 
-      // 项目记忆开关始终显示。总开关关着时整卡会提前返回，用户会以为
-      // “项目记忆打不开”；damaged 时也要把原因摆出来，而不是把入口藏掉。
-      var retroOn = p.enabled === true && p.retroEnabled === true
-      var retroBlocked = p.damaged === true
-      var retroCard = e('section', { key: 'retro', className: 'pm-block', 'data-open': 'true' },
-        e('div', { className: 'pm-block__head' },
-          e('div', { key: 't', className: 'pm-block__toggle', style: { cursor: 'default' } },
-            e('span', { className: 'pm-block__title' }, '项目记忆开关'),
-            e('span', { className: 'pm-block__meta' }, retroBlocked
-              ? '项目目录损坏 · 先恢复'
-              : (retroOn ? '每轮注入 · 收尾复盘' : (p.enabled === true ? '关闭 · 不注入' : '关闭 · 先开项目管理')))),
-          e(Switch, {
-            key: 'sw', checked: retroOn, disabled: props.busy || retroBlocked,
-            label: retroBlocked ? '项目记忆开关（项目目录损坏，先恢复）' : '项目记忆开关（每轮注入与轮末复盘）',
-            onChange: function () {
-              if (retroBlocked) return
-              // 总开关关着时，点项目记忆开关等于“把项目管理和项目记忆一起打开”，
-              // 不再要求用户先猜顺序。
-              if (p.enabled !== true) { act.openProjectMemory(); return }
-              act.setProjectSettings({ retroEnabled: !retroOn })
-            },
-          })),
-        e('div', { key: 'b', className: 'pm-block__body' },
-          e('div', { className: 'pm-tiny', style: { lineHeight: 1.6 } },
-            retroBlocked
-              ? '项目目录损坏，先保留原件副本并重建，之后才能打开项目记忆。'
-              : retroOn
-                ? '开启：每轮开始注入已批准的约束与当前目标，要求按验收条件完成；收尾时用隔离模型复盘，最多生成 3 条新目标与 3 条新约束草稿，逐条批准后才生效。'
-                : (p.enabled === true
-                  ? '关闭：不把任何项目便签注入本轮上下文。打开后，本轮开始时注入项目便签与当前目标，收尾时复盘并生成新的目标与约束草稿。'
-                  : '项目管理还关着。点这个开关会先打开项目管理，再打开项目记忆；也可以先在上面的“项目管理”里单独打开。'))))
+      // 目标是工作区级数据，不是便签库的一部分。放在项目页最上面，并且
+      // 放在「项目设置已关闭 / 配置损坏」的提前返回之前：关掉 .plame 配置
+      // 不应该连 GitHub 目标一起藏起来。
+      var targetCard = e(TargetSection, {
+        key: 'targets', data: d, act: act, busy: props.busy,
+        session: props.session, active: props.active === true,
+      })
 
-      if (p.enabled !== true) return e('div', { className: 'pm-scroll' }, [head, retroCard, agentsCard])
+      out.push(targetCard, head, agentsCard)
+      if (p.enabled !== true) return e('div', { className: 'pm-scroll' }, out)
 
-      var out = [head, retroCard, agentsCard]
-
-      if (p.missing) {
-        out.push(e('div', { key: 'gen', className: 'pm-card pm-rise', 'data-tone': 'amber' },
-          e('div', { className: 'pm-part__title' }, '还没有项目记忆文件'),
-          e('div', { className: 'pm-dim', style: { marginTop: 4 } }, '让 AI 读一遍项目，生成约束、目标和索引。'),
-          e('div', { style: { marginTop: 7 } },
-            e(Btn, { primary: true, onClick: function () { act.generateProjectFiles() } }, '用 AI 生成一份记忆文件'))))
-      }
-      if (p.damaged) {
+      if (p.damaged === true) {
         out.push(e('div', { key: 'dmg', className: 'pm-card pm-rise', 'data-tone': 'rose' },
-          e('div', { className: 'pm-part__title' }, '项目目录损坏'),
+          e('div', { className: 'pm-part__title' }, '工作区配置损坏'),
           e('div', { className: 'pm-warn', style: { marginTop: 4 } }, (p.problems || []).join('；')),
-          e('div', { style: { marginTop: 7 } },
-            e(Btn, { onClick: function () { act.recoverProject() } }, '保留原件副本并重建'))))
+          e('div', { style: { marginTop: 7, display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            e(Btn, { onClick: function () { act.recoverProject() } }, '保留原件并重建'),
+            e(Btn, { variant: 'ghost', onClick: function () { act.toggleProject(false) } }, '关闭工作区设置'))))
+        return e('div', { className: 'pm-scroll' }, out)
       }
 
-      // 覆盖总开关是整块设置，不是列表里的一项：单独一张卡、自己的标题和说明，
-      // 与下面的技能勾选列表用线和间距隔开，避免被当成同一类复选框。
+      if (p.missing === true) {
+        out.push(e('div', { key: 'missing', className: 'pm-card pm-rise', 'data-tone': 'amber' },
+          e('div', { className: 'pm-part__title' }, '还没有工作区配置文件'),
+          e('div', { className: 'pm-dim', style: { marginTop: 4 } }, '创建一份空配置即可开始使用技能覆盖；不会覆盖已有文件。'),
+          e('div', { style: { marginTop: 7 } },
+            e(Btn, { primary: true, onClick: function () { act.openProject() } }, '创建配置'))))
+      }
+
+      // 覆盖总开关是整块设置，不是列表里的一项：单独一张卡、自己的标题和说明。
       var overrideOn = p.skillsOverride === true
       out.push(e('div', { key: 'ov', className: 'pm-block', 'data-open': 'true' },
         e('div', { className: 'pm-block__head' },
@@ -5627,257 +5297,226 @@ window.__ModuleLoader__.load({
           })))
       }
 
-      var loadedNotes = p.notes.items || []
-      var fileNames = Array.from(new Set(loadedNotes.filter(function (n) {
-        return n.kind === 'constraint'
-      }).reduce(function (paths, n) { return paths.concat((n.refs || []).map(function (r) { return r.path })) }, []))).sort()
-      var result = hitsS[0]
-      var queryPanel = e('div', { className: 'pm-card' },
-        e('div', { className: 'pm-part__title' }, '按文件查看代码约束'),
-        e('div', { className: 'pm-refs' }, fileNames.map(function (path) {
-          return e('button', { key: path, type: 'button', className: 'pm-ref', onClick: function () { lookup(path) } }, path)
-        })),
-        e('input', { className: 'pm-input', value: queryS[0], placeholder: '文件 或 文件:起始行-结束行', onChange: function (ev) {
-          ++querySeq.current; queryS[1](ev.target.value); hitsS[1](null)
-        } }),
-        e(Btn, { disabled: !queryS[0].trim(), onClick: function () { lookup(queryS[0]) } }, '查询约束'),
-        !result ? null : e('div', { role: 'status' }, result.message || [
-          !result.notes.length ? '没有匹配的代码约束' : null,
-          result.notes.map(function (n) { return e('div', { key: n.id, className: 'pm-note__body' },
-            e('strong', null, n.title + (n.enabled === false ? '（已停用）' : '')), e('div', null, n.body), n.reason ? e('div', null, '原因：' + n.reason) : null, n.refs.map(function (ref, i) {
-              return e('button', { key: i, type: 'button', className: 'pm-ref', onClick: function () { openSnippet(ref) } }, locationLabel(ref))
-            })) }),
-          result.stale.length ? e('div', { key: 'stale', className: 'pm-warn' }, '需重新绑定：' + result.stale.map(function (id) {
-            var n = loadedNotes.filter(function (note) { return note.id === id })[0]; return n ? n.title : id
-          }).join('、')) : null,
-        ]))
-      var offCount = loadedNotes.filter(function (n) { return n.enabled === false }).length
-      var noteItems = loadedNotes.map(function (n) {
-        var isEditing = edit !== null && edit.id === n.id
-        var isOpen = props.projectNoteBody !== null && props.projectNoteBody !== undefined && props.projectNoteBody.id === n.id
-        var review = n.status === 'draft' ? n.review : null
-        return e('div', {
-          key: n.id, className: 'pm-card pm-rise',
-          'data-tone': n.kind === 'goal' ? 'amber' : 'violet',
-          'data-off': n.enabled === false ? 'true' : undefined,
-          // 项目便签不进用户输入卡，只落在「项目记忆」载荷里；悬停时点亮它那一段。
-          onMouseEnter: function () { if (props.onNoteFocus) props.onNoteFocus(n) },
-          onMouseLeave: function () { if (props.onNoteBlur) props.onNoteBlur() },
-        },
-          e('div', { className: 'pm-note__head' },
-            e(Chip, { key: 'k', tone: n.kind === 'goal' ? 'amber' : 'violet' }, n.kind === 'goal' ? '目标' : n.kind === 'decision' ? '决定' : n.kind === 'context' ? '背景' : '约束'),
-            e('span', {
-              key: 't', className: 'pm-note__title', title: n.title + '（点击改标题）', role: 'button', tabIndex: 0,
-              style: { cursor: 'pointer' },
-              onClick: function () { startEdit(n, { focusTitle: true }) },
-              onKeyDown: function (ev) {
-                if (ev.key === 'Enter' || ev.key === ' ') {
-                  ev.preventDefault()
-                  startEdit(n, { focusTitle: true })
-                }
-              },
-            }, n.title),
-            n.kind === 'goal' ? e('span', { key: 'status', className: 'pm-tiny' },
-              ({ draft: '待审核', active: '当前', done: '已完成', rejected: '已驳回' })[n.status],
-              review && !isEditing ? e(React.Fragment, null,
-                e(Btn, { small: true, disabled: props.busy || !review.body.trim() || !n.criteria.trim(), onClick: function () { act.reviewGoal(n, 'approve') } }, '批准'),
-                e(Btn, { small: true, disabled: props.busy, onClick: function () { act.reviewGoal(n, 'reject') } }, '驳回')) : null
-            ) : n.status === 'draft' ? e('span', { key: 'status', className: 'pm-tiny' }, '待审核',
-              review && !isEditing ? e(React.Fragment, null,
-                e(Btn, { small: true, disabled: props.busy || !review.body.trim(), onClick: function () { act.reviewGoal(n, 'approve') } }, '批准'),
-                e(Btn, { small: true, disabled: props.busy, onClick: function () { act.reviewGoal(n, 'reject') } }, '驳回')) : null
-            ) : n.status === 'rejected' ? e('span', { key: 'status', className: 'pm-tiny' }, '已驳回') : e('span', { key: 'sw', className: 'pm-note__sw' },
-              e(Switch, {
-                checked: n.enabled !== false, disabled: props.busy,
-                label: (n.enabled === false ? '启用' : '停用') + '项目便签「' + n.title + '」',
-                onChange: function () { act.toggleProjectNote(n.id, n.enabled === false) },
-              })),
-            e('span', { key: 'acts', className: 'pm-note__acts' },
-              e(Btn, {
-                key: 'o', small: true, variant: 'ghost',
-                onClick: function () { if (isOpen) act.closeProjectNote(n.id); else act.openProjectNote(n) },
-              }, isOpen ? '收起' : '正文'),
-              e(Btn, {
-                key: 'e', small: true, variant: 'ghost', disabled: props.busy || (isEditing && edit.saving === true),
-                onClick: function () { if (isEditing) setEdit(null); else startEdit(n) },
-              }, isEditing ? '取消' : '编辑'),
-              e(Btn, {
-                key: 'd', small: true, variant: 'danger', disabled: props.busy || (isEditing && edit.saving === true),
-                onClick: function () { deleteNoteCard(n) },
-              }, '删除'))),
-          review ? e('div', { className: 'pm-note__body', style: { display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' } },
-            n.kind === 'goal' && n.previousId ? e('div', { key: 'previous', style: { minWidth: 0 } },
-              e('div', { className: 'pm-part__title' }, '上一步完成依据'),
-              review.previous ? e(React.Fragment, null, e('strong', null, review.previous.title),
-                e('pre', { className: 'pm-pre' }, review.previous.evidence || '未记录完成依据')) : e('div', null, '找不到上一目标的完成记录')) : null,
-            !isEditing ? e('div', { key: 'proposal', style: { minWidth: 0 } },
-              e('div', { className: 'pm-part__title' }, n.kind === 'goal' ? '待审目标正文' : '待审约束正文'),
-              e('pre', { className: 'pm-pre' }, review.body || '请编辑补充正文'),
-              n.kind === 'goal' ? e('div', { className: 'pm-part__title' }, '验收条件') : null,
-              n.kind === 'goal' ? e('pre', { className: 'pm-pre' }, n.criteria || '请编辑补充验收条件') : null) : null
-          ) : n.kind === 'goal' ? e('div', { className: 'pm-tiny' }, '验收：' + (n.criteria || '请编辑补充'), n.evidence ? ' · 完成依据：' + n.evidence : '') : null,
-          n.reason ? e('div', { className: 'pm-tiny' }, '原因：' + n.reason) : null,
-          (n.refs || []).length === 0
-            ? null
-            : e('div', { key: 'refs', className: 'pm-refs' },
-              (n.refs || []).map(function (ref, index) {
-                var location = (n.locations || [])[index] || { path: ref.path, stale: true }
-                return e('span', { key: 'r' + index }, e('button', {
-                  type: 'button', className: 'pm-ref', disabled: location.stale === true,
-                  title: location.stale ? '请重新选择可信的代码位置' : '打开 ' + locationLabel(location),
-                  onClick: function () { openSnippet(ref) },
-                }, locationLabel(location)), n.kind === 'constraint' ? e(Btn, { small: true, disabled: props.busy,
-                  onClick: function () { rebind(n, ref) },
-                }, '重新绑定') : null)
-              })),
-          isEditing
-            ? e('div', { key: 'edit', className: 'pm-note__edit' },
-              n.kind === 'constraint' ? e('input', { className: 'pm-input', placeholder: '为什么会出问题', value: edit.reason || '', disabled: !edit.ready || edit.saving, onChange: function (ev) { patchEdit({ reason: ev.target.value }) } }) : null,
-              n.kind === 'goal' ? e('input', { className: 'pm-input', placeholder: '验收条件', value: edit.criteria || '', disabled: !edit.ready || edit.saving,
-                onChange: function (ev) { patchEdit({ criteria: ev.target.value }) } }) : null,
-              e('input', {
-                key: 'ti', ref: titleRef, className: 'pm-input', value: edit.title, placeholder: '标题',
-                disabled: edit.loading === true || edit.saving === true || edit.ready !== true,
-                onChange: function (ev) { patchEdit({ title: ev.target.value }) },
-              }),
-              e('textarea', {
-                key: 'bd', className: 'pm-textarea', value: edit.body, placeholder: '正文',
-                style: { minHeight: 120, marginTop: 6 },
-                disabled: edit.loading === true || edit.saving === true || edit.ready !== true,
-                onChange: function (ev) { patchEdit({ body: ev.target.value }) },
-              }),
-              edit.error !== ''
-                ? e('div', { key: 'err', className: 'pm-warn', style: { marginTop: 5 } }, edit.error)
-                : null,
-              e('div', { key: 'bar', style: { display: 'flex', gap: 6, marginTop: 7 } },
-                e(Btn, {
-                  key: 's', primary: true, small: true,
-                  disabled: edit.loading === true || edit.saving === true || edit.ready !== true || edit.conflict === true,
-                  onClick: saveEdit,
-                }, edit.conflict === true ? '已冲突' : edit.saving === true ? '保存中…' : '保存'),
-                e(Btn, {
-                  key: 'c', small: true,
-                  disabled: edit.loading === true || edit.saving === true,
-                  onClick: function () { setEdit(null) },
-                }, '取消')))
-            : (isOpen
-              ? e('div', { key: 'b', className: 'pm-note__body' }, e('pre', { className: 'pm-pre' }, props.projectNoteBody.body))
-              : null))
-      })
-
-      // 便签被外部删除后列表重载会把原卡片带走；草稿要留在一个独立卡片里，
-      // 至少让用户能复制，不会连同输入一起消失。
-      if (edit !== null && !(p.notes.items || []).some(function (n) { return n.id === edit.id })) {
-        noteItems = [e('div', {
-          key: 'draft-' + edit.id, className: 'pm-card pm-rise', 'data-tone': 'rose', style: { marginBottom: 8 },
-        },
-          e('div', { key: 'h', className: 'pm-note__head' },
-            e(Chip, { key: 'c', tone: 'rose' }, '草稿'),
-            e('span', { key: 't', className: 'pm-note__title' }, edit.title || '（无标题）')),
-          e('div', { key: 'e', className: 'pm-note__edit' },
-            e('input', {
-              key: 'ti', className: 'pm-input', value: edit.title, placeholder: '标题',
-              onChange: function (ev) { patchEdit({ title: ev.target.value }) },
-            }),
-            e('textarea', {
-              key: 'bd', className: 'pm-textarea', value: edit.body, placeholder: '正文',
-              style: { minHeight: 120, marginTop: 6 },
-              onChange: function (ev) { patchEdit({ body: ev.target.value }) },
-            }),
-            edit.kind === 'goal' ? e('input', { key: 'criteria', className: 'pm-input', placeholder: '验收条件', value: edit.criteria || '',
-              onChange: function (ev) { patchEdit({ criteria: ev.target.value }) } }) : null,
-            e('div', { key: 'err', className: 'pm-warn', style: { marginTop: 5 } },
-              edit.error || '便签已被删除；草稿还在，复制后取消即可。'),
-            e('div', { key: 'bar', style: { display: 'flex', gap: 6, marginTop: 7 } },
-              e(Btn, { key: 'c', small: true, onClick: function () { setEdit(null) } }, '取消'))))
-        ].concat(noteItems)
-      }
-
-      if (snip !== null) {
-        out.push(e('section', { key: 'snip', className: 'pm-card pm-rise', 'data-tone': 'cyan', style: { marginBottom: 8 } },
-          e('div', { className: 'pm-note__head' },
-            e('span', { className: 'pm-note__title', title: snip.path }, snip.data ? locationLabel(snip.data) : snip.path),
-            e('span', { className: 'pm-note__acts' },
-              e(Btn, { small: true, variant: 'ghost', onClick: closeSnippet }, '关闭'))),
-          snip.loading === true
-            ? e('div', { className: 'pm-tiny', style: { marginTop: 5 } }, '读取中…')
-            : snip.error !== ''
-              ? e('div', { className: 'pm-warn', style: { marginTop: 5 } }, snip.error)
-              : e('div', { key: 'code', className: 'pm-code', style: { marginTop: 5 } },
-                snip.data.lines.map(function (row) {
-                  return e('div', {
-                    key: row.n, className: 'pm-code__line' + (row.n >= snip.data.line && row.n <= (snip.data.endLine || snip.data.line) ? ' is-hit' : ''),
-                  },
-                  e('span', { className: 'pm-code__n' }, String(row.n)),
-                  e('span', { className: 'pm-code__t' }, row.text))
-                })),
-          snip.loading === true || snip.data === null
-            ? null
-            : e('div', { className: 'pm-tiny', style: { marginTop: 4 } },
-              '第 ' + snip.data.line + ' / ' + snip.data.total + ' 行'
-              + (snip.data.relocated === true ? ' · 文件已变更，按原文重新定位' : '')
-              + (snip.data.drifted === true ? ' · 文件已变更，当前是原行号' : ''))))
-      }
-
-      out.push(e('section', { key: 'notes', className: 'pm-block', 'data-open': 'true' },
-        e('div', { className: 'pm-block__head' },
-          e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
-            e('span', { className: 'pm-block__title' }, '项目便签'),
-            e('span', { className: 'pm-block__meta' },
-              '已加载 ' + loadedNotes.length + ' / ' + p.notes.total + (offCount > 0 ? ' · 停用 ' + offCount : ''))),
-          e('span', { key: 'sp', style: { flex: 1 } }),
-          e(Btn, {
-            key: 'new', small: true, disabled: props.busy,
-            onClick: function () {
-              if (creating) { setCreating(false); resetDraft() } else setCreating(true)
-            },
-          }, creating ? '取消新建' : '新建')),
-        e('div', { className: 'pm-block__body' },
-          creating === true
-            ? e('div', { key: 'create', className: 'pm-card pm-rise', 'data-tone': 'violet', style: { marginBottom: 8, padding: '9px 10px' } },
-              e('div', { className: 'pm-part__title', style: { marginBottom: 6 } }, '新建项目便签（手动维护）'),
-              e('input', {
-                key: 'ti', className: 'pm-input', value: draft.title, placeholder: '项目便签标题',
-                disabled: createBusy,
-                onChange: function (ev) { setDraft(Object.assign({}, draft, { title: ev.target.value })) },
-              }),
-              e('div', { key: 'kind', style: { display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' } },
-                e('span', { className: 'pm-tiny' }, '类型'),
-                e('select', {
-                  className: 'pm-input', value: draft.kind, disabled: createBusy,
-                  style: { flex: 1, minWidth: 0 },
-                  onChange: function (ev) { setDraft(Object.assign({}, draft, { kind: ev.target.value })) },
-                },
-                  e('option', { value: 'constraint' }, '约束'),
-                  e('option', { value: 'goal' }, '目标'))),
-              draft.kind === 'constraint' ? e('input', { className: 'pm-input', placeholder: '为什么会出问题（必填）', value: draft.reason || '', disabled: createBusy, onChange: function (ev) { setDraft(Object.assign({}, draft, { reason: ev.target.value })) } }) : null,
-              e('input',{className:'pm-input',disabled:createBusy,placeholder:draft.kind==='goal'?'验收条件':'代码位置（可选），如 src/main.js:12-18，多处用逗号分隔',value:(draft.kind==='goal'?draft.criteria:draft.locations)||'',onChange:function(ev){setDraft(Object.assign({},draft,draft.kind==='goal'?{criteria:ev.target.value}:{locations:ev.target.value}))}}),
-              e('textarea', {
-                key: 'bd', className: 'pm-textarea', value: draft.body, placeholder: draft.kind === 'goal' ? '下一步应完成什么？' : '说明这段代码容易怎样误改',
-                style: { minHeight: 100, marginTop: 6 }, disabled: createBusy,
-                onChange: function (ev) { setDraft(Object.assign({}, draft, { body: ev.target.value })) },
-              }),
-              e('div', { key: 'bar', style: { display: 'flex', gap: 6, marginTop: 7 } },
-                e(Btn, { primary: true, small: true, disabled: createBusy || props.busy, onClick: saveNew },
-                  createBusy ? '保存中…' : '保存'),
-                e(Btn, {
-                  small: true, disabled: createBusy,
-                  onClick: function () { setCreating(false); resetDraft() },
-                }, '取消')))
-            : null,
-          e('div', { key: 'hint', className: 'pm-tiny', style: { lineHeight: 1.6, marginBottom: 6 } },
-            '项目便签由 AI 读取项目后维护，也可以点「新建」手动加、点标题直接改标题、点「编辑」改正文、点「删除」移除；关闭开关后这张便签不再注入。'),
-          queryPanel,
-          noteItems.length === 0
-            ? e(Empty, null, '还没有项目便签。可以让 AI 读取项目后写入，也可以点右上角「新建」手动加一条。')
-            : noteItems,
-          p.notes.hasMore
-            ? e('div', { key: 'pm', style: { marginBottom: 4 } },
-              e(Btn, { disabled: props.busy, onClick: act.loadMore }, '加载更多项目便签'))
-            : null)))
-
       return e('div', { className: 'pm-scroll' }, out)
     }
+
+
+    /**
+     * 项目页里的 GitHub 目标区：填仓库、列 issue、勾选本轮目标。
+     *
+     * 勾选按工作区保存；会话只用于解析当前工作区，换会话仍看到同一份目标。
+     * 列表是显式读取，不在 15 秒轮询里反复打 GitHub。
+     *
+     * @param {object} props - data / act / session / active。
+     * @returns {object} React 元素。
+     */
+    function TargetSection(props) {
+      var d = props.data
+      var act = props.act
+      var t = d.targets || {}
+      var repo = t.repo || ''
+      var numbers = Array.isArray(t.numbers) ? t.numbers : []
+      var repoState = React.useState(repo)
+      var repoDraft = repoState[0], setRepoDraft = repoState[1]
+      var listState = React.useState({ items: [], page: 0, nextPage: null, loading: false, error: '', fetchedAt: 0, rateLimit: null, repo: '' })
+      var list = listState[0], setList = listState[1]
+      var seq = React.useRef(0)
+      var repoRef = React.useRef(repo)
+      repoRef.current = repo
+      var noSession = !props.session
+      var hintS = React.useState('')
+      var hint = hintS[0], setHint = hintS[1]
+
+      React.useEffect(function () { setRepoDraft(repo) }, [repo, d.workspace])
+
+      function fetchPage(page, refresh) {
+        if (repo === '' || noSession) return
+        var requestedRepo = repo
+        var mine = ++seq.current
+        setList(function (prev) {
+          return Object.assign({}, prev, { loading: true, error: '' })
+        })
+        call('/note-it/targets', {
+          action: 'list', session: props.session || '', workspace: d.workspace,
+          page: page, refresh: refresh === true,
+        }).then(function (payload) {
+          // 请求发出后用户可能已经换仓；旧仓的列表不能挂在新仓下面，否则
+          // 勾选时会把旧仓的编号发给新仓。repoRef 是当前渲染的仓库。
+          if (mine !== seq.current) return
+          if (payload.repo !== requestedRepo || repoRef.current !== requestedRepo) {
+            // 旧仓响应不能挂到新仓下；同时要收掉 loading，否则刷新按钮会
+            // 一直禁用，用户只能重开面板。
+            setList(function (prev) { return Object.assign({}, prev, { loading: false }) })
+            return
+          }
+          setList(function (prev) {
+            return {
+              items: page === 1 ? payload.issues : prev.items.concat(payload.issues),
+              page: payload.page,
+              nextPage: payload.nextPage,
+              loading: false,
+              error: '',
+              fetchedAt: payload.fetchedAt || Date.now(),
+              rateLimit: payload.rateLimit || null,
+              repo: payload.repo,
+            }
+          })
+        }).catch(function (failure) {
+          if (mine !== seq.current) return
+          setList(function (prev) {
+            return Object.assign({}, prev, {
+              loading: false,
+              error: failure.message,
+              rateLimit: failure.retryAt ? { resetAt: failure.retryAt } : prev.rateLimit,
+            })
+          })
+        })
+      }
+
+      React.useEffect(function () {
+        seq.current += 1
+        setList({ items: [], page: 0, nextPage: null, loading: false, error: '', fetchedAt: 0, rateLimit: null, repo: '' })
+        setHint('')
+        if (props.active === true && repo !== '' && !noSession) fetchPage(1, false)
+      }, [props.active, repo, d.workspace, props.session])
+
+      function infoOf(number) {
+        var pool = (t.issues || []).concat(list.items)
+        for (var i = 0; i < pool.length; i += 1) {
+          if (Number(pool[i].number) === number) return pool[i]
+        }
+        return { number: number, title: '#' + number, labels: [] }
+      }
+
+      function saveRepo() {
+        if (noSession) { setHint('先发一条消息建立会话，再保存仓库'); return }
+        var value = String(repoDraft || '').trim()
+        if (value === '') { setHint('请填写 owner/name'); return }
+        act.saveTargetRepo(value).then(function (result) {
+          if (result === null || result === undefined) return
+          setHint('已保存仓库 ' + (result.repo || value))
+        })
+      }
+
+      function toggle(number) {
+        if (props.busy) return
+        if (noSession) { setHint('先发一条消息建立会话，再勾选目标'); return }
+        var adding = numbers.indexOf(number) < 0
+        if (adding) {
+          // 只允许勾当前仓库列表里真的出现过的条目：列表被换仓清空后，
+          // 旧列表的编号不能借同一个数字混进新仓库。
+          if (list.repo !== repo) { setHint('列表已切换，请刷新后再勾选'); return }
+          var found = false
+          for (var i = 0; i < list.items.length; i += 1) {
+            if (Number(list.items[i].number) === number) { found = true; break }
+          }
+          if (!found) { setHint('这条 issue 不在当前列表里，请刷新后再勾选'); return }
+        }
+        var next = adding
+          ? numbers.concat([number]).sort(function (a, b) { return a - b })
+          : numbers.filter(function (n) { return n !== number })
+        if (next.length > 5) { setHint('一轮最多勾选 5 个 issue'); return }
+        setHint('')
+        act.selectTargets(next, repo).then(function (result) {
+          if (result === null || result === undefined) return
+          setHint(next.length === 0 ? '已清空本轮目标' : '已勾选 ' + next.length + ' 个 issue，作为本轮目标')
+        })
+      }
+
+      var selectedRows = numbers.map(infoOf)
+      var head = e('section', { key: 'gh', className: 'pm-block', 'data-open': 'true' },
+        e('div', { className: 'pm-block__head' },
+          e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
+            e('span', { className: 'pm-block__title' }, 'GitHub 目标'),
+            e('span', { className: 'pm-block__meta' }, repo === '' ? '未配置仓库' : repo))),
+        e('div', { className: 'pm-block__body' },
+          e('div', { key: 'scope', className: 'pm-tiny', style: { marginBottom: 6, lineHeight: 1.6 } },
+            '目标跟随当前工作区：换会话仍保留，切换项目各自独立。'),
+          e('div', { key: 'row', style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+            e('input', {
+              key: 'repo', className: 'pm-input', value: repoDraft, placeholder: 'owner/name',
+              style: { flex: 1, minWidth: 150 }, disabled: props.busy,
+              onChange: function (ev) { setRepoDraft(ev.target.value) },
+              onKeyDown: function (ev) { if (ev.key === 'Enter') saveRepo() },
+            }),
+            e(Btn, { key: 'save', primary: true, disabled: props.busy || noSession || String(repoDraft || '').trim() === '', onClick: saveRepo }, '保存')),
+          e('div', { key: 'hint', className: 'pm-tiny', style: { marginTop: 5, lineHeight: 1.6 } },
+            noSession
+              ? '还没有会话标识。先发一条消息建立会话，再设置目标。'
+              : t.hasToken === true ? '已检测到服务端 GitHub token，可读私有库。' : '匿名读取（每小时 60 次）；私有库请给服务端设置 GITHUB_TOKEN。'),
+          e('div', { key: 'act', style: { display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' } },
+            e(Btn, { key: 'refresh', small: true, disabled: props.busy || noSession || repo === '' || list.loading === true, onClick: function () { fetchPage(1, true) } }, list.loading === true ? '读取中…' : '刷新'),
+            e(Btn, { key: 'clear', small: true, variant: 'ghost', disabled: props.busy || noSession || numbers.length === 0, onClick: function () { act.selectTargets([], repo).then(function () { setHint('已清空本轮目标') }) } }, '清空已选')),
+          hint !== '' ? e('div', { key: 'msg', className: 'pm-tiny', style: { marginTop: 5 } }, hint) : null))
+
+      var picked = numbers.length === 0
+        ? e('div', { key: 'none', className: 'pm-dim', style: { marginBottom: 8 } }, '还没有勾选目标。勾选后，这些 issue 会作为「本轮目标」注入每一轮上下文；取消勾选即停止。')
+        : e('section', { key: 'picked', className: 'pm-block', 'data-open': 'true', style: { marginBottom: 8 } },
+          e('div', { className: 'pm-block__head' },
+            e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
+              e('span', { className: 'pm-block__title' }, '本轮目标'),
+              e('span', { className: 'pm-block__meta' }, '已选 ' + numbers.length + ' / 5')),
+            e('span', { key: 'sp', style: { flex: 1 } })),
+          e('div', { className: 'pm-block__body' },
+            e('div', { key: 'list', style: { display: 'grid', gap: 4 } }, selectedRows.map(function (issue) {
+              return e('div', { key: issue.number, className: 'pm-note__head', style: { padding: '3px 0' } },
+                e(Chip, { key: 'n', tone: 'amber' }, '#' + issue.number),
+                e('span', { key: 't', className: 'pm-note__title', title: issue.title }, issue.title || '#' + issue.number),
+                e('span', { key: 'x', className: 'pm-note__acts' },
+                  e(Btn, { small: true, variant: 'ghost', disabled: props.busy, onClick: function () { toggle(issue.number) } }, '取消')))
+            }))))
+
+      var rows = list.items.map(function (issue) {
+        var on = numbers.indexOf(issue.number) >= 0
+        return e('label', {
+          key: String(issue.number), className: 'pm-card pm-rise', 'data-tone': on ? 'amber' : undefined,
+          'data-off': on ? undefined : 'true',
+          style: { display: 'flex', gap: 8, alignItems: 'flex-start', padding: '8px 10px', marginBottom: 6, cursor: 'pointer' },
+        },
+          e('input', {
+            key: 'cb', type: 'checkbox', checked: on, disabled: props.busy || (!on && numbers.length >= 5),
+            style: { marginTop: 2 },
+            onChange: function () { toggle(issue.number) },
+          }),
+          e('div', { key: 'body', style: { flex: 1, minWidth: 0 } },
+            e('div', { key: 'title', className: 'pm-note__title', style: { whiteSpace: 'normal' } }, '#' + issue.number + ' ' + (issue.title || '')),
+            e('div', { key: 'meta', className: 'pm-tiny', style: { marginTop: 2, lineHeight: 1.5 } },
+              (issue.state === 'closed' ? 'closed' : 'open')
+              + ((issue.labels || []).length > 0 ? ' · ' + issue.labels.join('、') : '')
+              + (issue.updatedAt ? ' · 更新于 ' + String(issue.updatedAt).slice(0, 10) : '')
+              + (issue.comments > 0 ? ' · ' + issue.comments + ' 条评论' : '')),
+            e('div', { key: 'link', className: 'pm-tiny', style: { marginTop: 2 } },
+              e('a', { href: issue.url, target: '_blank', rel: 'noreferrer noopener' }, issue.url || ''))))
+      })
+
+      var body = e('div', { key: 'issues', className: 'pm-block', 'data-open': 'true' },
+        e('div', { className: 'pm-block__head' },
+          e('div', { className: 'pm-block__toggle', style: { cursor: 'default' } },
+            e('span', { className: 'pm-block__title' }, '开放的 issue'),
+            e('span', { className: 'pm-block__meta' },
+              list.loading === true ? '读取中…' : (list.page > 0 ? '第 ' + list.page + ' 页 · 已加载 ' + list.items.length + ' 条' : '未读取'))),
+          e('span', { key: 'sp', style: { flex: 1 } }),
+          list.nextPage !== null
+            ? e(Btn, { key: 'more', small: true, disabled: props.busy || list.loading === true, onClick: function () { fetchPage(list.nextPage, false) } }, '加载更多')
+            : null),
+        e('div', { className: 'pm-block__body' },
+          repo === ''
+            ? e(Empty, null, '先填写 GitHub 仓库 owner/name，保存后列出开放的 issue。')
+            : list.error !== ''
+              ? e('div', { key: 'err', className: 'pm-warn', role: 'alert' },
+                list.error,
+                list.rateLimit && list.rateLimit.resetAt
+                  ? e('div', { key: 'reset', className: 'pm-tiny', style: { marginTop: 4 } }, '限流恢复时间：' + new Date(list.rateLimit.resetAt).toLocaleString())
+                  : null)
+              : list.loading === true && list.items.length === 0
+                ? e('div', { key: 'load', className: 'pm-dim' }, '正在读取 issue…')
+                : list.items.length === 0
+                  ? e('div', { key: 'empty', className: 'pm-dim' }, '这个仓库没有开放的 issue。')
+                  : e('div', { key: 'rows' }, rows)))
+
+      return e('div', { className: 'pm-targets' }, [head, picked, body])
+    }
+
 
     /**
      * 体积格式化：面板上只看得懂 KB。
@@ -5897,7 +5536,7 @@ window.__ModuleLoader__.load({
       if (kind === 'user') return 'blue'
       if (kind === 'agent-instructions') return 'mint'
       if (kind === 'skill-catalog') return 'amber'
-      if (kind === 'plastic-memory') return 'magenta'
+      if (kind === 'note-target') return 'magenta'
       if (kind === 'runtime-context') return 'slate'
       return 'violet'
     }
@@ -6092,7 +5731,7 @@ window.__ModuleLoader__.load({
         var seq = listSeq.current + 1
         listSeq.current = seq
         setList({ loading: true, error: '', data: list.data })
-        return call('/plastic-memories/prompt', { session: sid(), revision: props.revision || '' }).then(function (payload) {
+        return call('/note-it/prompt', { session: sid(), revision: props.revision || '' }).then(function (payload) {
           if (seq !== listSeq.current) return
           setList({ loading: false, error: '', data: payload })
         }).catch(function (error) {
@@ -6122,7 +5761,7 @@ window.__ModuleLoader__.load({
         // 展开 A 后立刻展开 B，A 的迟到响应不能覆盖 B；同一个段的重取也只认最后一次。
         var seq = detailSeq.current + 1
         detailSeq.current = seq
-        call('/plastic-memories/prompt/section', {
+        call('/note-it/prompt/section', {
           session: sid(), name: name, mode: lens === 'live' ? 'live' : 'preview', revision: props.revision || '',
         }).then(function (payload) {
           if (seq !== detailSeq.current) return
@@ -6155,7 +5794,7 @@ window.__ModuleLoader__.load({
         setSlice({ name: name, loading: true, notes: [] })
         setPick({})
         setMessage('')
-        call('/plastic-memories/prompt/slice', { session: sid(), name: name }).then(function (payload) {
+        call('/note-it/prompt/slice', { session: sid(), name: name }).then(function (payload) {
           if (payload.found !== true) {
             setSlice({ name: name, loading: false, notes: [], reason: payload.reason })
             return
@@ -6181,7 +5820,7 @@ window.__ModuleLoader__.load({
         var chain = Promise.resolve()
         chosen.forEach(function (note) {
           chain = chain.then(function () {
-            return call('/plastic-memories/note', {
+            return call('/note-it/note', {
               action: 'create',
               modeId: props.modeId,
               title: note.title,
@@ -6191,7 +5830,7 @@ window.__ModuleLoader__.load({
           })
         })
         chain.then(function () {
-          setMessage('已写入 ' + String(saved) + ' 条便签，切到「全局记忆」可以看到它们')
+          setMessage('已写入 ' + String(saved) + ' 条便签，切到「便签」可以看到它们')
           setSlice(null)
         }).catch(function (error) {
           setMessage('写入中断（已存 ' + String(saved) + ' 条）：' + error.message)
@@ -6208,7 +5847,7 @@ window.__ModuleLoader__.load({
         var seq = payloadSeq.current + 1
         payloadSeq.current = seq
         setPayload({ loading: true })
-        return call('/plastic-memories/payload', {
+        return call('/note-it/payload', {
           session: sid(),
           modeId: props.modeId,
         }).then(function (result) {
@@ -6247,7 +5886,7 @@ window.__ModuleLoader__.load({
         setWire(function (previous) {
           return { loading: true, error: '', data: previous.data }
         })
-        return call('/plastic-memories/prompt/wire', {
+        return call('/note-it/prompt/wire', {
           session: sid(),
           revision: props.revision || '',
           draft: wireDraft,
@@ -6297,7 +5936,7 @@ window.__ModuleLoader__.load({
             setProbeNote('探测还没结束，稍后回到这一页会自动刷新。')
             return
           }
-          call('/plastic-memories/probe', { action: 'status' }).then(function (status) {
+          call('/note-it/probe', { action: 'status' }).then(function (status) {
             if (status.running !== null && status.running !== undefined) {
               setTimeout(wait, 1500)
               return
@@ -6309,7 +5948,7 @@ window.__ModuleLoader__.load({
             setProbeNote(error.message)
           })
         }
-        call('/plastic-memories/probe', { action: 'run' }).then(function (payload) {
+        call('/note-it/probe', { action: 'run' }).then(function (payload) {
           if (payload.alreadyRunning === true) setProbeNote('已经有一次探测在跑，等它结束。')
           wait()
         }).catch(function (error) {
@@ -6452,10 +6091,10 @@ window.__ModuleLoader__.load({
         if (focus.skill !== undefined) return 'catalog'
         if (focus.noteId !== undefined || focus.groupId !== undefined) {
           // 2.7 起普通便签不再进记忆载荷，而是拼在「用户输入」两侧：先看这张卡
-          // 有没有命中区间。项目便签仍只存在于记忆载荷里，按载荷的 spans 判断；
+          // 有没有命中区间。本轮目标仍只存在于记忆载荷里，按载荷的 spans 判断；
           // 两边都没有就什么都不展开，别让一张空卡替用户闪一下。两边的 id 命名
-          // 空间各自独立，可能撞号，所以按来源先分流，不让项目便签去点亮用户卡。
-          if (focus.origin !== 'project' && userSpanHit(userView().spans, focus)) return 'user'
+          // 空间各自独立，可能撞号，所以按来源先分流，不让本轮目标去点亮用户卡。
+          if (focus.origin !== 'target' && userSpanHit(userView().spans, focus)) return 'user'
           if (focus.origin !== 'global' && memorySpanHit(focus)) return 'memory'
           return ''
         }
@@ -6467,7 +6106,7 @@ window.__ModuleLoader__.load({
         for (var i = 0; i < spans.length; i += 1) {
           var span = spans[i]
           if (span === null || typeof span !== 'object') continue
-          // 全局便签与项目便签可能撞 id；来源不同就不算命中。
+          // 全局便签与本轮目标可能撞 id；来源不同就不算命中。
           if (span.origin !== undefined && focus.origin !== undefined && span.origin !== focus.origin) continue
           if (focus.noteId !== undefined && span.id === focus.noteId) return true
           if (focus.groupId !== undefined && span.group === focus.groupId) return true
@@ -6475,7 +6114,7 @@ window.__ModuleLoader__.load({
         return false
       }
 
-      /** 项目便签只落在记忆载荷里；实发视角与载荷没有区间时都不假装能定位。 */
+      /** 本轮目标只落在记忆载荷里；实发视角与载荷没有区间时都不假装能定位。 */
       function memorySpanHit(focus) {
         if (liveView) return false
         if (focus.origin === 'global') return false
@@ -6523,7 +6162,7 @@ window.__ModuleLoader__.load({
       function lights(span) {
         var focus = props.focus
         if (focus === null || focus === undefined) return false
-        // 全局便签的区间与项目便签的区间可能撞 id；来源不同就不算命中。
+        // 全局便签的区间与本轮目标的区间可能撞 id；来源不同就不算命中。
         if (span.origin !== undefined && focus.origin !== undefined && span.origin !== focus.origin) return false
         return focus.noteId === span.id || (focus.groupId !== undefined && focus.groupId === span.group)
       }
@@ -6687,11 +6326,11 @@ window.__ModuleLoader__.load({
       // 具体拼法在 userView() 里，一帧只算一次。
       // 实发里的记忆就是日志里的那一条；预演才用当前状态编译的记忆卡。
       var injectedParts = parts.filter(function (row) {
-        return row.kind !== 'user' && (liveView || row.kind !== 'plastic-memory')
+        return row.kind !== 'user' && (liveView || row.kind !== 'note-target')
       })
       /** 工作区指令的两种来源：宿主基线与本插件的「便签临时替代」。 */
       function isInstructionKind(kind) {
-        return kind === 'agent-instructions' || kind === 'plastic-memory-instructions'
+        return kind === 'agent-instructions' || kind === 'note-instructions'
       }
       var instructionParts = injectedParts.filter(function (row) { return isInstructionKind(row.kind) })
       // 只显示最后生效的那一份：替代消息是在基线之后补的，宿主按最新一条走；
@@ -6902,8 +6541,8 @@ window.__ModuleLoader__.load({
               spans.push({
                 id: span.id,
                 group: span.group === undefined ? null : span.group,
-                // 平移后仍要带着全局/项目来源：否则项目便签撞 id 时，已展开的
-                // 用户输入卡会把项目便签的悬停也点亮成全局那一段。
+                // 平移后仍要带着全局/项目来源：否则本轮目标撞 id 时，已展开的
+                // 用户输入卡会把本轮目标的悬停也点亮成全局那一段。
                 origin: span.origin,
                 start: text.length + from,
                 end: text.length + to,
@@ -7049,7 +6688,7 @@ window.__ModuleLoader__.load({
        * 发送页的工作区指令卡。
        *
        * 请求里可能同时留着宿主基线（agent-instructions）和本插件的替代消息
-       * （plastic-memory-instructions）。模型只按最后一条走，两张都铺出来就是
+       * （note-instructions）。模型只按最后一条走，两张都铺出来就是
        * 同一份 AGENTS.md 的两张卡。这里只显示当前生效的那一份，并把被替代的
        * 基线数量写进摘要，不另外占一个容器。
        */
@@ -7061,7 +6700,7 @@ window.__ModuleLoader__.load({
         // 不能让一张历史卡看起来像“按磁盘推演”。
         if (fallback === true) bits.push('磁盘推演不可用 · 上次实发')
         if (effectiveInstruction.files > 0) bits.push(effectiveInstruction.files + ' 个文件')
-        if (effectiveInstruction.kind === 'plastic-memory-instructions') bits.push('便签临时替代')
+        if (effectiveInstruction.kind === 'note-instructions') bits.push('便签临时替代')
         if (superseded > 0) bits.push('已替代 ' + superseded + ' 条基线')
         return partCard({
           key: 'agent-instructions',
@@ -7386,8 +7025,8 @@ window.__ModuleLoader__.load({
 
       var SHORT = {
         system: '系统', tools: '工具', user: '输入', 'agent-instructions': '指令',
-        'skill-catalog': '技能', 'time-context': '时间', 'plastic-memory': '记忆',
-        'runtime-context': '运行时', catalog: '技能', memory: '记忆', contexts: '运行时', history: '历史',
+        'skill-catalog': '技能', 'time-context': '时间', 'note-target': '本轮目标',
+        'runtime-context': '运行时', catalog: '技能', memory: '本轮目标', contexts: '运行时', history: '历史',
       }
 
       function profileBar() {
@@ -7422,7 +7061,7 @@ window.__ModuleLoader__.load({
         }
         if (catalog !== null && placedCatalog !== true) add('catalog', '技能目录', 'amber', catalog.bytes)
         if (!liveView && payload !== null && payload.result !== undefined && payload.result.bytes > 0) {
-          add('memory', '项目记忆', 'magenta', payload.result.bytes)
+          add('memory', '本轮目标', 'magenta', payload.result.bytes)
         }
         var contextBytes = 0
         for (var c = 0; c < shown.contexts.length; c += 1) contextBytes += shown.contexts[c].bytes || 0
@@ -7485,7 +7124,7 @@ window.__ModuleLoader__.load({
                 e('span', { className: 'pm-candidates__dot', 'aria-hidden': 'true' }),
                 e('span', { className: 'pm-candidates__title' }, row.title),
                 e('span', { className: 'pm-candidates__why' },
-                  (row.source === '项目记忆' ? '项目 · ' : '') + (row.enabled === false ? '已关闭 · ' : '') + (row.due === true ? '本次注入' : row.reason) + (row.chars === 0 ? ' · 空正文' : '')))
+                  (row.source === '本轮目标' ? '目标 · ' : '') + (row.enabled === false ? '已关闭 · ' : '') + (row.due === true ? '本次注入' : row.reason) + (row.chars === 0 ? ' · 空正文' : '')))
             })))
       }
 
@@ -7498,10 +7137,10 @@ window.__ModuleLoader__.load({
         style: { padding: '9px 10px 9px 13px' },
       },
         e('div', { className: 'pm-part__head' },
-          e('span', { className: 'pm-part__title' }, '项目记忆'),
+          e('span', { className: 'pm-part__title' }, '本轮目标'),
           e('span', { className: 'pm-part__meta' },
             payload.loading ? '编译中…'
-              : payload.result !== undefined ? payload.result.notes + ' 条便签 · ' + kb(payload.result.bytes)
+              : payload.result !== undefined ? payload.result.notes + ' 条目标 · ' + kb(payload.result.bytes)
                 : ''),
           foldBtn('memory')),
         memoryFolded
@@ -7512,7 +7151,7 @@ window.__ModuleLoader__.load({
               ? e('div', { className: 'pm-warn', style: { marginTop: 6 } }, payload.error)
               : payload.result.empty === true
                 ? e('div', null,
-                  e('div', { className: 'pm-dim', style: { marginTop: 6 } }, '这一轮没有可注入的项目便签，不会挂任何记忆。'),
+                  e('div', { className: 'pm-dim', style: { marginTop: 6 } }, '这一轮没有勾选任何 issue，不会挂目标消息。'),
                   candidateList(payload.result))
                 : e('div', null,
                   payload.result.overBudget === true
@@ -7701,9 +7340,8 @@ window.__ModuleLoader__.load({
       var errS = React.useState('')
       var busyS = React.useState(false)
       var memberS = React.useState(null)
-      var noteBodyS = React.useState(null)
-      // 来源便签写完后 +1：系统页与项目页共用同一份扫描结果，谁写完都让另一边
-      // 重新读一次，避免项目页还拿着旧的 AGENTS.md 列表。
+      // 来源便签写完后 +1：系统页与工作区页共用同一份扫描结果，谁写完都让另一边
+      // 重新读一次，避免工作区页还拿着旧的 AGENTS.md 列表。
       var sourceTickS = React.useState(0)
       var bumpSource = sourceTickS[1]
       var page = pageS[0], setPage = pageS[1]
@@ -7729,13 +7367,6 @@ window.__ModuleLoader__.load({
       var error = errS[0], setError = errS[1]
       var busy = busyS[0], setBusy = busyS[1]
       var memberBody = memberS[0], setMemberBody = memberS[1]
-      var projectNoteBody = noteBodyS[0], setProjectNoteBody = noteBodyS[1]
-      // 单条正文的请求序号：按便签 id 分开记。删除 A 不能连带作废用户刚点开的 B。
-      var noteBodySeq = React.useRef({})
-      // 只增不减的请求号：关闭再重开同一张也不能复用旧号，否则更早的回包会命中。
-      var noteBodyToken = React.useRef(0)
-      // 最近一次点开的是哪张：A 的迟到回包不能覆盖已经切过去的 B。
-      var noteBodyChoice = React.useRef(null)
       // 空闲时的同步状态：idle=跟随中，sync=正在核对磁盘。放在最后声明，
       // 前面的 dataS（测试按索引取 setData）位置不变。
       var syncS = React.useState('idle')
@@ -7852,21 +7483,27 @@ window.__ModuleLoader__.load({
       React.useEffect(function () {
         var stopped = false
         var checking = false
+        var wake = null
         function hidden() {
           return typeof document !== 'undefined' && document !== null && document.visibilityState === 'hidden'
         }
         function check() {
           if (stopped || checking || hidden()) return
           if (typeof fetch !== 'function') return
+          bindSessionEvents()
           checking = true
           setSync('sync')
-          call('/plastic-memories/revision', { session: session.current }).then(function (p) {
+          call('/note-it/revision', { session: session.current }).then(function (p) {
             if (stopped) return
             var changed = p.revision !== revRef.current
             var local = dataRef.current
             // 来源（系统）页的写入不碰记忆库，但会改变下一次预览；版本也要比。
             if (changed !== true && local !== null && local !== undefined
               && p.sourceRevision !== local.sourceRevision) changed = true
+            // 技能目录被外部装卸时不会改记忆库版本；宿主推了 skillsRevision，
+            // 面板据此重取快照并静默清理已经装不回来的开关。
+            if (changed !== true && local !== null && local !== undefined
+              && p.skillsRevision !== local.skillsRevision) changed = true
             // 模型/沙盒切换不产生插件 revision，但会改写发送文本；指纹变了也要重取。
             if (changed !== true && local !== null && local !== undefined
               && p.hostFingerprint !== local.hostFingerprint) changed = true
@@ -7874,7 +7511,8 @@ window.__ModuleLoader__.load({
               && local.project !== undefined && local.project !== null && local.project.enabled === true
               && p.project !== null && p.project !== undefined) {
               var was = local.project.revisions || {}
-              if (was.config !== p.project.config || was.notes !== p.project.notes) changed = true
+              // /revision 只回配置 revision；项目侧只剩配置，没有第二条版本可对。
+              if (was.config !== p.project.config) changed = true
             }
             if (changed) load(0).catch(function () {})
           }).catch(function () {}).then(function () {
@@ -7882,6 +7520,70 @@ window.__ModuleLoader__.load({
             if (!stopped) setSync('idle')
           })
         }
+        // 宿主切换 Agent 预设/权限/计划模式时不会改插件的 revision，但会改写
+        // 下一次装配的系统提示词与工具声明。浏览器端的 session/event 不是本地
+        // 事件：会话事件在 binding.eventSource 里。订阅它，按类型过滤后立刻重取
+        // 快照，比等 15 秒轮询更跟手；同一轮切换会连发几条事件，尾沿去抖合并。
+        function scheduleReload() {
+          if (stopped) return
+          if (wake !== null) clearTimeout(wake)
+          wake = setTimeout(function () {
+            wake = null
+            if (!stopped) load(0).catch(function () {})
+          }, 150)
+        }
+        var offEvents = null
+        var boundSession = null
+        var offRemote = []
+        function releaseSessionEvents() {
+          if (typeof offEvents === 'function') {
+            try { offEvents() } catch (f) { /* 事件源已经释放 */ }
+          }
+          offEvents = null
+          boundSession = null
+        }
+        // binding() 只借用已保留的会话；面板挂载时它可能还没就绪。每次轮询
+        // 重试一次，绑定晚到也不会让权限切换一直等到 15 秒之后。
+        function bindSessionEvents() {
+          if (stopped) return
+          var id = session.current
+          if (id === null || id === undefined || String(id) === boundSession) return
+          releaseSessionEvents()
+          var wanted = String(id)
+          try {
+            var sessions = props.ctx && typeof props.ctx.get === 'function' ? props.ctx.get('sessions') : undefined
+            var binding = sessions !== undefined && sessions !== null && typeof sessions.binding === 'function'
+              ? sessions.binding(id) : undefined
+            var source = binding !== undefined && binding !== null ? binding.eventSource : undefined
+            if (source !== undefined && source !== null && typeof source.subscribe === 'function') {
+              offEvents = source.subscribe(function () {
+                if (stopped) return
+                var window = source.getSnapshot()
+                var entries = window !== null && window !== undefined ? window.entries : undefined
+                var last = Array.isArray(entries) && entries.length > 0 ? entries[entries.length - 1] : undefined
+                var event = last !== undefined && last !== null && last.type === 'event' ? last.event : undefined
+                var type = event !== null && event !== undefined ? event.type : ''
+                if (type !== 'agent-preset/selected' && type !== 'permission/preset'
+                  && type !== 'sandbox/mode' && type !== 'approval/policy' && type !== 'plan/mode') return
+                scheduleReload()
+              })
+              // 只有真正订阅成功才记账；binding 还没就绪时留空，下一轮再试。
+              boundSession = wanted
+            }
+          } catch (f) { offEvents = null }
+        }
+        // 转发的宿主事件比会话事件更早到，两条路都留着：哪条可用就走哪条。
+        try {
+          var remote = props.ctx !== null && props.ctx !== undefined ? props.ctx.remote : undefined
+          if (remote !== undefined && remote !== null && typeof remote.$on === 'function') {
+            offRemote.push(remote.$on('agent-preset/selected', function (id) {
+              if (String(id) === String(session.current)) scheduleReload()
+            }))
+            offRemote.push(remote.$on('plugin-manager/changed', function () { scheduleReload() }))
+            offRemote.push(remote.$on('permission-presets/catalog-changed', function () { scheduleReload() }))
+          }
+        } catch (f) { offRemote = [] }
+        bindSessionEvents()
         var timer = setInterval(check, 15000)
         if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
           window.addEventListener('focus', check)
@@ -7892,6 +7594,11 @@ window.__ModuleLoader__.load({
         return function () {
           stopped = true
           clearInterval(timer)
+          if (wake !== null) clearTimeout(wake)
+          releaseSessionEvents()
+          for (var index = 0; index < offRemote.length; index += 1) {
+            try { if (typeof offRemote[index] === 'function') offRemote[index]() } catch (f) { /* 事件总线已经释放 */ }
+          }
           if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
             window.removeEventListener('focus', check)
           }
@@ -7949,7 +7656,7 @@ window.__ModuleLoader__.load({
       }
 
       function loadNoteBody(id) {
-        return call('/plastic-memories/note', { action: 'get', id: id }).then(function (p) { return p.note.body })
+        return call('/note-it/note', { action: 'get', id: id }).then(function (p) { return p.note.body })
       }
 
       var rev = function () { return revRef.current }
@@ -7957,19 +7664,19 @@ window.__ModuleLoader__.load({
       var sid = function () { return session.current }
 
       var act0 = {
-        activate: function (id) { return act(function () { return call('/plastic-memories/mode', { action: 'activate', modeId: id }) }) },
-        renameMode: function (id, name) { return act(function () { return call('/plastic-memories/mode', { action: 'rename', modeId: id, name: name }) }) },
-        setDefault: function (id) { return act(function () { return call('/plastic-memories/mode', { action: 'default', modeId: id }) }) },
-        deleteMode: function (id) { return act(function () { return call('/plastic-memories/mode', { action: 'delete', modeId: id }) }) },
-        createMode: function (name) { return act(function () { return call('/plastic-memories/mode', { action: 'create', name: name }) }) },
+        activate: function (id) { return act(function () { return call('/note-it/mode', { action: 'activate', modeId: id }) }) },
+        renameMode: function (id, name) { return act(function () { return call('/note-it/mode', { action: 'rename', modeId: id, name: name }) }) },
+        setDefault: function (id) { return act(function () { return call('/note-it/mode', { action: 'default', modeId: id }) }) },
+        deleteMode: function (id) { return act(function () { return call('/note-it/mode', { action: 'delete', modeId: id }) }) },
+        createMode: function (name) { return act(function () { return call('/note-it/mode', { action: 'create', name: name }) }) },
         toggleNote: function (row) {
           return act(function () {
-            return call('/plastic-memories/note', { action: 'toggle', id: row.id, modeId: mode(), enabled: row.enabled !== true, revision: rev() })
+            return call('/note-it/note', { action: 'toggle', id: row.id, modeId: mode(), enabled: row.enabled !== true, revision: rev() })
           })
         },
         deleteNote: function (row) {
           if (!window.confirm('删除便签「' + row.title + '」？')) return Promise.resolve(null)
-          return act(function () { return call('/plastic-memories/note', { action: 'delete', id: row.id, revision: rev() }) })
+          return act(function () { return call('/note-it/note', { action: 'delete', id: row.id, revision: rev() }) })
         },
         /**
          * 保存标题/正文。只提交 patch 里点名的字段：正文没改就不传，服务端不会
@@ -7977,7 +7684,7 @@ window.__ModuleLoader__.load({
          */
         updateNote: function (row, patch) {
           return act(function () {
-            return call('/plastic-memories/note', { action: 'update', id: row.id, patch: patch, revision: rev() })
+            return call('/note-it/note', { action: 'update', id: row.id, patch: patch, revision: rev() })
           })
         },
         /**
@@ -7994,7 +7701,7 @@ window.__ModuleLoader__.load({
           }
           if (move.lockedNoteId !== undefined && move.lockedNoteId !== null) payload.lockedNoteId = move.lockedNoteId
           return act(function () {
-            return call('/plastic-memories/move', payload).then(function (result) {
+            return call('/note-it/move', payload).then(function (result) {
               revealAfterMove(move, result)
               return result
             })
@@ -8008,7 +7715,7 @@ window.__ModuleLoader__.load({
          */
         merge: function (payload) {
           return act(function () {
-            return call('/plastic-memories/group', Object.assign({ action: 'merge', modeId: mode(), revision: rev() }, payload))
+            return call('/note-it/group', Object.assign({ action: 'merge', modeId: mode(), revision: rev() }, payload))
           })
         },
         /** 面板内的轻提示：不打断操作，只说明为什么这次没生效。 */
@@ -8017,38 +7724,38 @@ window.__ModuleLoader__.load({
           // 创建失败不能连带重载：一重载列表就换一份，表单里的草稿会跟着
           // 消失；成功但刷新失败时也要把回执交给调用方。
           return act(function () {
-            return call('/plastic-memories/note', {
+            return call('/note-it/note', {
               action: 'create', title: draft.title, body: draft.body, policy: draft.policy, originModeId: mode(),
             })
           }, 0, true, true)
         },
         renameGroup: function (g, name) {
-          return act(function () { return call('/plastic-memories/group', { action: 'rename', groupId: g.id, name: name, revision: rev() }) })
+          return act(function () { return call('/note-it/group', { action: 'rename', groupId: g.id, name: name, revision: rev() }) })
         },
         dissolveGroup: function (g) {
           return act(function () {
-            return call('/plastic-memories/group', { action: 'dissolve', groupId: g.id, modeId: mode(), revision: rev() })
+            return call('/note-it/group', { action: 'dissolve', groupId: g.id, modeId: mode(), revision: rev() })
           })
         },
         toggleGroup: function (g) {
           return act(function () {
-            return call('/plastic-memories/group', { action: 'toggle', groupId: g.id, modeId: mode(), enabled: g.state !== 'on', revision: rev() })
+            return call('/note-it/group', { action: 'toggle', groupId: g.id, modeId: mode(), enabled: g.state !== 'on', revision: rev() })
           })
         },
         toggleGroupMember: function (g, m) {
           return act(function () {
-            return call('/plastic-memories/group', {
+            return call('/note-it/group', {
               action: 'toggleMember', groupId: g.id, noteId: m.id, modeId: mode(), enabled: m.enabled !== true, revision: rev(),
             })
           })
         },
         removeMember: function (g, m) {
           return act(function () {
-            return call('/plastic-memories/group', { action: 'remove', groupId: g.id, noteId: m.id, modeId: mode(), revision: rev() })
+            return call('/note-it/group', { action: 'remove', groupId: g.id, noteId: m.id, modeId: mode(), revision: rev() })
           })
         },
         toggleSkill: function (name, enabled) {
-          return act(function () { return call('/plastic-memories/skill', { modeId: mode(), name: name, enabled: enabled, session: sid(), revision: rev() }) })
+          return act(function () { return call('/note-it/skill', { modeId: mode(), name: name, enabled: enabled, session: sid(), revision: rev() }) })
         },
         /**
          * 当前模式的全部技能一次开关。
@@ -8057,29 +7764,22 @@ window.__ModuleLoader__.load({
          * 避免“只提交屏幕上看到的那些”。
          */
         setAllSkills: function (enabled) {
-          return act(function () { return call('/plastic-memories/skill', { modeId: mode(), all: true, enabled: enabled, session: sid(), revision: rev() }) })
+          return act(function () { return call('/note-it/skill', { modeId: mode(), all: true, enabled: enabled, session: sid(), revision: rev() }) })
         },
         openMemberBody: function (groupId, m) {
           return loadNoteBody(m.id).then(function (body) { setMemberBody({ groupId: groupId, body: body }) })
         },
         toggleProject: function (enabled) {
-          return act(function () { return call('/plastic-memories/project', { action: 'toggle', session: sid(), enabled: enabled, revision: rev() }) })
+          return act(function () { return call('/note-it/project', { action: 'toggle', session: sid(), enabled: enabled, revision: rev() }) })
         },
-        /**
-         * 项目记忆开关在项目总开关关闭时也能点：后端 action=open 一次完成
-         * “打开项目管理 + 打开项目记忆”，只解析一次工作区、只刷新一次快照；
-         * 分两次请求会在无会话标识或刷新失败时把两次写入拆到不同工作区。
-         */
-        openProjectMemory: function () {
+        /** 打开/创建当前工作区配置：缺 config.json 时补一份空的，已有配置绝不覆盖。 */
+        openProject: function () {
           return act(function () {
-            return call('/plastic-memories/project', { action: 'open', session: sid(), workspace: data && data.workspace, revision: rev() })
+            return call('/note-it/project', { action: 'open', session: sid(), workspace: data && data.workspace, revision: rev() })
           })
         },
-        generateProjectFiles: function () {
-          return act(function () { return call('/plastic-memories/project', { action: 'generate', session: sid() }) })
-        },
         recoverProject: function () {
-          return act(function () { return call('/plastic-memories/project', { action: 'recover', session: sid() }) })
+          return act(function () { return call('/note-it/project', { action: 'recover', session: sid() }) })
         },
         setProjectSettings: function (patch) {
           return act(function () {
@@ -8089,7 +7789,7 @@ window.__ModuleLoader__.load({
             // 还没有 .plame/ 时 revision 是空串；不要把它当成“期望版本 0”发出去，
             // 否则后端刚建好骨架就会用新 revision 和空串冲突，开关永远打不开。
             if (expected) payload.expectedRevision = expected
-            return call('/plastic-memories/project', payload)
+            return call('/note-it/project', payload)
           })
         },
         /**
@@ -8104,119 +7804,24 @@ window.__ModuleLoader__.load({
             // 还没有 .plame/ 时 revision 是空串；不要把它当成“期望版本 0”发出去，
             // 否则后端刚建好骨架就会用新 revision 和空串冲突，开关永远打不开。
             if (expected) payload.expectedRevision = expected
-            return call('/plastic-memories/project', payload)
+            return call('/note-it/project', payload)
           })
         },
-        createProjectNote: function (draft) {
-          // 写入回执与刷新结果分开：写盘成功但快照刷新失败时，不能返回 null
-          // 让表单以为没建成——用户再点一次保存就会重复创建。
-          var payload = {
-            action: 'note', subAction: 'create', session: sid(), kind: draft.kind, title: draft.title, body: draft.body, criteria: draft.criteria, reason: draft.reason,
-          }
-          if (Array.isArray(draft.refs)) payload.refs = draft.refs
-          pending.current += 1
-          setBusy(true)
-          setError('')
-          var run = writes.current.then(function () {
-            return call('/plastic-memories/project', payload).then(function (result) {
-              // 回执必须带 notes；坏 JSON / 空响应不能当成创建成功，否则表单会清草稿。
-              if (result === null || result === undefined || !Array.isArray(result.notes)) {
-                throw new Error('服务端没有返回项目便签列表')
-              }
-              // 新便签按显示顺序追加在末尾；窗口不够时先扩到包含 total+1，
-              // 否则重取只带回前 N 条，刚建的那张从眼前消失。
-              var total = data && data.project && data.project.notes ? Number(data.project.notes.total) || 0 : 0
-              var needed = total + 1
-              if (windowS.current < needed) windowS.current = Math.ceil(needed / PAGE_SIZE) * PAGE_SIZE
-              return result
-            })
-          })
-          writes.current = run.then(function () {}, function () {})
-          return run.then(function (result) {
-            // 写已经落盘。刷新失败只报一条提示，回执照常交给表单去收起草稿。
-            return load(0).then(function () { return result }, function (failure) {
-              setError('便签已创建，但列表刷新失败：' + failure.message)
-              return result
-            })
-          }, function (failure) {
-            setError(failure.code === 'conflict' ? '文件已被外部修改，已刷新，请重试' : failure.message)
-            return null
-          }).then(function (value) {
-            pending.current -= 1
-            setBusy(pending.current > 0)
-            return value
-          })
-        },
-        reviewGoal: function (note, subAction) {
-          var payload = { action: 'note', subAction: subAction, session: sid(), id: note.id, expectedVersion: note.version }
-          return act(function () { return call('/plastic-memories/project', payload) }, 0, false, true)
-        },
-        toggleProjectNote: function (id, enabled) {
+        /** 保存 GitHub 仓库；后端换仓库时会清空旧编号，避免下一轮静默换目标。 */
+        saveTargetRepo: function (repo) {
           return act(function () {
-            return call('/plastic-memories/project', {
-              action: 'note', subAction: 'toggle', session: sid(), id: id, enabled: enabled === true,
+            return call('/note-it/targets', {
+              action: 'config', session: sid(), workspace: data && data.workspace, repo: repo, revision: rev(),
             })
           })
         },
-        updateProjectNote: function (id, title, body, refs, patch, expectedVersion, keepOnError) {
-          var payload = { action: 'note', subAction: 'update', session: sid(), id: id }
-          if (expectedVersion !== undefined) payload.expectedVersion = expectedVersion
-          // undefined 表示「这次不改」：服务端保留原值，避免引用编辑顺手清掉正文。
-          if (title !== undefined) payload.title = title
-          if (body !== undefined) payload.body = body
-          if (Array.isArray(refs)) payload.refs = refs
-          if (patch !== null && typeof patch === 'object') {
-            if (patch.criteria !== undefined) payload.criteria = patch.criteria
-            if (patch.reason !== undefined) payload.reason = patch.reason
-            if (Array.isArray(patch.add)) payload.refsAdd = patch.add
-            if (Array.isArray(patch.remove)) payload.refsRemove = patch.remove
-            if (Array.isArray(patch.replace)) payload.refsReplace = patch.replace
-          }
-          return act(function () { return call('/plastic-memories/project', payload) }, 0, keepOnError, true)
-        },
-        deleteProjectNote: function (id, expectedVersion) {
+        /** 勾选 issue：传完整编号数组，服务端先验证存在再落盘。 */
+        selectTargets: function (numbers, repo) {
           return act(function () {
-            var payload = { action: 'note', subAction: 'delete', session: sid(), id: id }
-            if (expectedVersion !== undefined) payload.expectedVersion = expectedVersion
-            return call('/plastic-memories/project', payload).then(function (result) {
-              // 没有 notes 的回执不可信：便签可能还在，不能清草稿。
-              if (result === null || result === undefined || !Array.isArray(result.notes)) {
-                throw new Error('服务端没有返回项目便签列表')
-              }
-              return result
+            return call('/note-it/targets', {
+              action: 'select', session: sid(), workspace: data && data.workspace,
+              repo: repo, numbers: numbers, revision: rev(),
             })
-          }, 0, false, true)
-        },
-        openProjectNote: function (n) {
-          // 列表只带预览；正文按需向宿主取单条。每张便签有自己的序号：关闭 / 删除
-          // A 只作废 A 的迟到回包，不能把用户刚点开的 B 一起丢掉。
-          noteBodyChoice.current = n.id
-          var seq = noteBodyToken.current + 1
-          noteBodyToken.current = seq
-          noteBodySeq.current[n.id] = seq
-          return call('/plastic-memories/project', {
-            action: 'note', subAction: 'get', session: sid(), id: n.id,
-          }).then(function (payload) {
-            if (noteBodySeq.current[n.id] !== seq || noteBodyChoice.current !== n.id) return
-            setProjectNoteBody({ id: n.id, body: payload.note.body })
-          }).catch(function (f) {
-            if (noteBodySeq.current[n.id] !== seq || noteBodyChoice.current !== n.id) return
-            setProjectNoteBody({ id: n.id, body: '读取失败：' + f.message })
-          })
-        },
-        closeProjectNote: function (id) {
-          if (id === undefined) {
-            noteBodySeq.current = {}
-            noteBodyChoice.current = null
-            setProjectNoteBody(null)
-            return
-          }
-          // 即使当前显示的是 B，也要先作废 A 的 token：A 的读取可能还在路上，
-          // 不能在关闭 A 之后又把正文塞回来。状态更新只收起当前确实是 A 的那一份。
-          delete noteBodySeq.current[id]
-          if (noteBodyChoice.current === id) noteBodyChoice.current = null
-          setProjectNoteBody(function (prev) {
-            return prev !== null && prev !== undefined && prev.id === id ? null : prev
           })
         },
         loadNoteBody: loadNoteBody,
@@ -8224,7 +7829,7 @@ window.__ModuleLoader__.load({
 
       /** 累计分页：点一次「加载更多」，窗口多一页，列表随之变长。 */
       var act1 = Object.assign({}, act0, {
-        // 便签、组合成员、项目便签的「加载更多」是同一个动作：把窗口加大一页，再按新
+        // 便签、组合成员、本轮目标的「加载更多」是同一个动作：把窗口加大一页，再按新
         // 窗口重取（服务端对三样东西用的是同一个 limit）。读不排进 act() 的写队伍，但和
         // 写入共用同一个计数：读还没回来时又开始拖动，「忙」不能先灭。
         loadMore: function () {
@@ -8243,7 +7848,7 @@ window.__ModuleLoader__.load({
 
       var PAGE_ORDER = ['global', 'sources', 'project', 'settings']
       var pageIndex = PAGE_ORDER.indexOf(page)
-      var tabs = e('div', { key: 'tabs', className: 'pm-seg', role: 'group', 'aria-label': '记忆面板页', style: { '--pm-tabs': PAGE_ORDER.length } },
+      var tabs = e('div', { key: 'tabs', className: 'pm-seg', role: 'group', 'aria-label': '便签面板页', style: { '--pm-tabs': PAGE_ORDER.length } },
         e('span', {
           key: 'pill', className: 'pm-seg__pill', 'aria-hidden': 'true',
           style: { transform: 'translateX(calc(' + String(pageIndex < 0 ? 0 : pageIndex) + ' * (100% + 2px)))' },
@@ -8276,7 +7881,6 @@ window.__ModuleLoader__.load({
         key: 'g', data: data, act: act1, busy: busy, memberBody: memberBody, visible: page === 'global', ease: props.ease,
         hideUnused: settings.hideUnusedNotes === true,
         onHideUnused: function (value) { changeSettings({ hideUnusedNotes: value }) },
-        onOpenProject: function () { setPage('project') },
         // 悬停便签时左栏只报「谁被停住了」，亮不亮由右栏决定。
         onFocus: focusOn, onBlur: focusOff,
       })
@@ -8284,6 +7888,7 @@ window.__ModuleLoader__.load({
         key: 'src', session: session.current, busy: busy,
         active: page === 'sources', revision: data === null ? '' : data.revision,
         modeId: data === null ? '' : data.effectiveModeId,
+        hostFingerprint: data === null ? '' : data.hostFingerprint,
         skills: data === null ? null : data.skills,
         skillsBusy: busy,
         onToggleSkill: act1.toggleSkill,
@@ -8312,22 +7917,12 @@ window.__ModuleLoader__.load({
       })
       var projectBody = data === null ? null : e(ProjectPage, {
         key: JSON.stringify([session.current, data.workspace]), data: data, act: act1, busy: busy,
-        projectNoteBody: projectNoteBody,
-        onNoteBody: function (id, body) {
-          // 只替换当前展开的那一条；用户在编辑 A 时展开 B，保存 A 不能把 B 收起。
-          setProjectNoteBody(function (prev) {
-            return prev !== null && prev !== undefined && prev.id === id ? { id: id, body: body } : prev
-          })
-        },
         session: session.current, active: page === 'project',
         modeId: data.effectiveModeId || '', sourceRevision: data.sourceRevision || '',
-        // 项目页写 AGENTS.md 同样要立刻重取快照：只 bump 计数器的话，右栏
+        // 工作区页写 AGENTS.md 同样要立刻重取快照：只 bump 计数器的话，右栏
         // 要等 15 秒轮询才发现 sourceRevision 变了，看起来就是“没实时更新”。
         onChanged: function () { bumpSource(function (value) { return value + 1 }); load(0).catch(function () {}) },
         onFocus: function (row) { focusOn({ source: row }) }, onBlur: focusOff,
-        // 项目便签悬停：和普通便签一样延迟 150ms，点亮「项目记忆」里属于它的那一段。
-        onNoteFocus: function (n) { focusOn({ noteId: n.id, title: n.title, enabled: n.enabled !== false, origin: 'project' }) },
-        onNoteBlur: focusOff,
         onJump: function (row) {
           focusOff()
           setFocus({ source: row })
@@ -8345,10 +7940,10 @@ window.__ModuleLoader__.load({
         sourceRevision: data === null ? '' : data.sourceRevision,
         // 切模型/切沙盒不会改插件 revision，但“发送”里的模型与沙盒段会变。
         hostFingerprint: data === null ? '' : data.hostFingerprint,
-        // 项目便签在记忆载荷里；项目变更不必然推进全局 revision，单独带上它。
+        // 项目配置变更不必然推进全局 revision（技能覆盖单独落盘），单独带上它。
         projectRevision: data === null || data.project === null || data.project === undefined
           ? ''
-          : String((data.project.revisions || {}).notes || '') + ':' + String((data.project.revisions || {}).config || ''),
+          : String((data.project.revisions || {}).config || ''),
         jumpToken: jumpToken,
         focus: focus, wide: wide, ease: settings.easeScroll !== false,
       })
@@ -8382,8 +7977,8 @@ window.__ModuleLoader__.load({
           e('div', { key: 'brand', className: 'pm-brand' },
             e('span', { key: 'mark', className: 'pm-brand__mark', 'aria-hidden': 'true' }),
             e('div', { key: 'text', className: 'pm-brand__text' },
-              e('div', { key: 'name', className: 'pm-brand__name' }, 'Plastic Memories'),
-              e('div', { key: 'sub', className: 'pm-brand__sub' }, '便签 · 系统 · 透视'))),
+              e('div', { key: 'name', className: 'pm-brand__name' }, 'DSH-NOTE-IT'),
+              e('div', { key: 'sub', className: 'pm-brand__sub' }, '便签 · 系统 · 项目 · 透视'))),
           e('span', {
             key: 'status', className: 'pm-status',
             'data-state': busy ? 'busy' : sync === 'sync' ? 'sync' : 'idle',
@@ -8434,13 +8029,13 @@ window.__ModuleLoader__.load({
       // 'sidebar.panel.icon' 工厂声明（宿主契约 slots.ts:53 的 declaredBy 原文：
       // "it exists while that definition is registered"）。直接 register 在声明之前
       // 调用就会被拒绝，控制台留下
-      //   deepseek-plastic-memories failed: slot "sidebar.panellist" is not declared
+      //   dsh-note-it failed: slot "sidebar.panellist" is not declared
       // 面板也就不出现。inject 会把注册推迟到槽真正存在之后，并在它消失时撤销。
       ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',
         id: PANEL_ID,
         order: 40,
-        label: '记忆',
+        label: '便签',
       }, MemoryNavIcon))
 
       // main 是 keyed 槽，同样可能在装载顺序上晚于本插件。
@@ -8483,8 +8078,8 @@ window.__ModuleLoader__.load({
             var disposeType = child.sidebarRightTabs.register({
               id: NATIVE_TAB_ID,
               kind: NATIVE_TAB_ID,
-              title: function () { return '记忆' },
-              guide: [{ id: NATIVE_TAB_ID, order: 40, title: function () { return '记忆' }, description: function () { return '按会话管理的可塑性记忆' } }],
+              title: function () { return '便签' },
+              guide: [{ id: NATIVE_TAB_ID, order: 40, title: function () { return '便签' }, description: function () { return '管理全局便签与预设' } }],
             })
             var disposeSlot = child.slots.inject('sidebar.right.pane.tab', function () {
               return child.slots.register({
@@ -8496,7 +8091,7 @@ window.__ModuleLoader__.load({
               disposeSlot()
               disposeType()
             }
-          }, 'deepseek-plastic-memories: native right sidebar tab')
+          }, 'dsh-note-it: native right sidebar tab')
         })
       } catch (_) { /* 没有原生右侧栏就保留左栏入口 */ }
     }
@@ -8515,8 +8110,8 @@ window.__ModuleLoader__.load({
             if (!service || typeof service.registerTab !== 'function') return function () {}
             var dispose = service.registerTab({
               id: BETTER_TAB_ID,
-              title: function () { return '记忆' },
-              description: function () { return '按会话管理的可塑性记忆' },
+              title: function () { return '便签' },
+              description: function () { return '管理全局便签与预设' },
               order: 40,
               single: true,
               component: function (props) {
@@ -8524,7 +8119,7 @@ window.__ModuleLoader__.load({
               },
             })
             return function () { dispose() }
-          }, 'deepseek-plastic-memories: better sidebar tab')
+          }, 'dsh-note-it: better sidebar tab')
         })
       } catch (_) { /* 没有 Better Sidebar 就保留原生入口 */ }
     }
