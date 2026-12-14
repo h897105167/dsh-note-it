@@ -26,6 +26,23 @@ window.__ModuleLoader__.load({
     var MAX_PAGE = 200
 
     /**
+     * 404 / 405 基本只有一个原因：浏览器里的面板已经是新版，宿主进程还跑着旧版
+     * 插件。宿主的模块热载只覆盖配置，不重载插件代码，所以改完插件必须重启。
+     * 把这句话说出来，比让人对着「405 Method Not Allowed」猜要省事。
+     */
+    var STALE_HOST = '插件已更新，但宿主还在跑旧版本：重启 DSH 后刷新页面'
+
+    /**
+     * 路径对不上插件时宿主给的是 404（没有这条路由）或 405（只认 GET 的兜底）。
+     *
+     * @param {number} status - HTTP 状态码。
+     * @returns {boolean} 是否像版本对不上。
+     */
+    function outOfSync(status) {
+      return status === 404 || status === 405
+    }
+
+    /**
      * 调一个插件路由；失败抛出带 code 的错误。
      */
     function call(path, body) {
@@ -37,7 +54,8 @@ window.__ModuleLoader__.load({
       }).then(function (response) {
         return response.json().catch(function () { return {} }).then(function (payload) {
           if (response.ok) return payload
-          var error = new Error(payload.message || response.status + ' ' + response.statusText)
+          var error = new Error(payload.message
+            || (outOfSync(response.status) ? STALE_HOST : response.status + ' ' + response.statusText))
           error.code = payload.code
           error.status = response.status
           // 限流恢复时间是服务端算好的；丢掉它，面板就只能说「稍后再试」。
@@ -58,7 +76,10 @@ window.__ModuleLoader__.load({
       return fetch('/note-it/snapshot?' + params.toString(), { credentials: 'same-origin' })
         .then(function (response) {
           return response.json().catch(function () { return {} }).then(function (payload) {
-            if (!response.ok) throw new Error(payload.message || '读取便签失败')
+            if (!response.ok) {
+              throw new Error(payload.message
+                || (outOfSync(response.status) ? STALE_HOST : '读取便签失败'))
+            }
             return payload
           })
         })

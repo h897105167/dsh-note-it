@@ -306,6 +306,21 @@ test('先出发的重取晚回来，不会盖掉后取回的那一份', async ()
   assert.deepEqual(states.filter(isSnapshot).map((value) => value.revision), ['later'], '晚回来的旧结果不交给面板')
 })
 
+// 插件改完必须重启宿主：模块热载只换配置，不重载插件代码。宿主还跑着旧版时，
+// 新面板的每条路由都只会拿到 404/405，提示必须说清是版本对不上，而不是照抄状态码。
+test('路由 404/405 时提示重启宿主，而不是只报状态码', async () => {
+  for (const status of [404, 405]) {
+    const states = []
+    const fetch = (path) => (path.startsWith(SNAPSHOT)
+      ? Promise.resolve({ ok: false, status, statusText: 'Method Not Allowed', json: () => Promise.resolve({}) })
+      : Promise.reject(new Error('unexpected request: ' + path)))
+    const { act } = mountPanel({ fetch, data: pageOf(13, 0, PAGE_SIZE, 'r1'), states })
+    await act.loadMore()
+    const shown = states.filter((value) => typeof value === 'string')
+    assert.ok(shown.some((value) => value.includes('重启')), '提示要说清需要重启：' + status)
+    assert.equal(shown.some((value) => value.includes('Method Not Allowed')), false, '不要只抄状态码')
+  }
+})
 test('加载更多失败时留下错误，不清空已有列表', async () => {
   const states = []
   const fetch = (path) => (path.startsWith(SNAPSHOT)
@@ -403,4 +418,3 @@ test('便签、目标与成员的「加载更多」都只加大窗口，成员�
     assert.ok(!SOURCE.includes(gone), '不再出现 ' + gone)
   }
 })
-
