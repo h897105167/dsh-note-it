@@ -43,6 +43,50 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * 指令文件版本号。
+     *
+     * 后端在不同版本里用过 `fileRevision` 与 `revision` 两个名字；面板只认
+     * 服务端刚扫出来的那一个，不把库里的旧快照当成文件版本。
+     *
+     * @param {object} file - instructionFiles[] 的一项。
+     * @returns {string} 版本号；未知时为空串。
+     */
+    function fileRevisionOf(file) {
+      if (file === null || file === undefined || typeof file !== 'object') return ''
+      if (typeof file.fileRevision === 'string' && file.fileRevision !== '') return file.fileRevision
+      if (typeof file.revision === 'string' && file.revision !== '') return file.revision
+      return ''
+    }
+
+    /** 指令卡此刻能不能写回：超 1 MiB 被截断的文件由服务端标 writable:false。 */
+    function rowWritable(row) {
+      return row === null || row === undefined || row.type !== 'instructions' || row.writable !== false
+    }
+
+    /**
+     * 指令卡是不是「关闭」状态。
+     *
+     * stashed 表示正文已经移出文件并原样暂存，enabled:false 表示开关关着。
+     * 关闭期间文件里没有这张卡，改写 / 恢复 / 删除都可能定位到相邻段落，
+     * 所以只能先重新开启，不能当普通卡处理。
+     */
+    function rowClosed(row) {
+      return row !== null && row !== undefined && row.type === 'instructions'
+        && (row.stashed === true || row.enabled !== true)
+    }
+
+    /** 写失败的提示：冲突时明确说「没有写」，不要让人以为已经保存。 */
+    function writeFailureText(failure) {
+      var message = failure !== null && failure !== undefined && failure.message
+        ? String(failure.message)
+        : '写入失败'
+      if (failure !== null && failure !== undefined && (failure.code === 'conflict' || failure.status === 409)) {
+        return message + ' 没有写入任何内容；请先重新扫描，再重新编辑。'
+      }
+      return message
+    }
+
+    /**
      * 调一个插件路由；失败抛出带 code 的错误。
      */
     function call(path, body) {
@@ -3671,6 +3715,20 @@ window.__ModuleLoader__.load({
       // 当前会话的注入链。这样的行如果还去触发「发送」页，只会把指令卡展开
       // 却找不到可点的段落，所以从源头关掉定位与悬停。
       var offChain = row.type === 'instructions' && row.inInstructionChain === false
+      var instruction = row.type === 'instructions'
+      // writable:false 是服务端给出的硬边界（文件被截断 / 不在可写候选里），
+      // 面板不能只把按钮变灰了事，保存与开关也必须拒绝。
+      var canWrite = !instruction || row.writable !== false
+      // 关闭的卡：正文已移出文件并暂存（stashed）或当前预设关着（enabled:false）。
+      // 它仍要能重新开启，但关闭期间不能改写 / 恢复 / 删除 / 换位，否则会按
+      // 已经移位的段落序号改到别的段。
+      var closed = instruction && (row.stashed === true || row.enabled !== true)
+      // 能不能删只由服务端的 deletable 决定：原生扫描卡不可删，自己建的
+      // owned 卡在服务端已经是 deletable:true。客户端不能按 native 绕过。
+      var removable = row.deletable === true
+      var lockTitle = !canWrite
+        ? '文件不可写（超过 1 MiB 或不在可写候选里），面板不会写回'
+        : closed ? '先重新开启这张卡；关闭期间改写会定位到别的段落' : ''
       var tags = []
       tags.push(e(Chip, { key: 't', tone: 'slate', dot: false }, row.typeLabel))
       tags.push(e('span', { key: 'b' }, row.bytes + ' B'))
@@ -3678,8 +3736,23 @@ window.__ModuleLoader__.load({
       if (row.complete) tags.push(e(Chip, { key: 'c', tone: 'rose', dot: false }, '完整段 · 只读'))
       if (row.edited) tags.push(e(Chip, { key: 'e', tone: 'violet', dot: false }, row.type === 'system' || row.type === 'tool' ? '旧改写已停用' : '已改写'))
       if (row.type === 'system' || row.type === 'tool') tags.push(e(Chip, { key: 'ro', tone: 'slate', dot: false }, '只读 · 只能开关'))
-      if (!row.enabled) tags.push(e(Chip, { key: 'o', tone: 'amber', dot: false }, '已关闭'))
-      if (row.missing) tags.push(e(Chip, { key: 'm', tone: 'slate', dot: false }, '当前未出现'))
+      if (closed) {
+        tags.push(e(Chip, {
+          key: 'o', tone: 'amber', dot: false,
+          title: row.stashed === true
+            ? '正文已从文件里移出并原样暂存；重新开启会放回原位'
+            : '这一节在当前预设里已关闭；重新开启会恢复注入',
+        }, row.stashed === true ? '已关闭 · 原文暂存' : '已关闭'))
+      } else if (!row.enabled) tags.push(e(Chip, { key: 'o', tone: 'amber', dot: false }, '已关闭'))
+      // 关闭的卡本来就不在文件里，不能再标成「当前未出现」——那会让人以为它
+      // 被彻底删掉，于是去重建一份，反而把暂存的原文弄丢。
+      if (row.missing && !closed) tags.push(e(Chip, { key: 'm', tone: 'slate', dot: false }, '当前未出现'))
+      if (instruction && !canWrite) {
+        tags.push(e(Chip, {
+          key: 'w', tone: 'rose', dot: false,
+          title: '文件超过 1 MiB 被截断读取，或不在当前工作区的可写候选里；写入会截掉后半部分',
+        }, '文件只读 · 不可写'))
+      }
       if (offChain) {
         tags.push(e(Chip, {
           key: 'off', tone: 'slate', dot: false,
@@ -3687,53 +3760,73 @@ window.__ModuleLoader__.load({
         }, '本会话不注入'))
       }
 
-      var hint = offChain
-        ? '这一节在项目子目录里，当前会话的工作目录不在它下面，因此不会被注入，也无法在右侧定位；把工作目录切到该子目录后再看。正文仍可改写。'
+      var hint = !canWrite
+        ? '这个 AGENTS.md 不在可写候选里，或超过 1 MiB 只读到了前一段；面板不会写回，关闭、改写、恢复与删除都已禁用。换一个目标文件或先处理文件大小。'
+        : closed
+          ? '这张卡已关闭：正文已从文件里移出并原样暂存，重新开启会放回原位。关闭期间文件里没有这一节，改写、恢复原文、改名或删除都可能落到别的段落，所以只能先重新开启。'
+          : offChain
+            ? '这一节在项目子目录里，当前会话的工作目录不在它下面，因此不会被注入，也无法在右侧定位；把工作目录切到该子目录后再看。正文仍可改写。'
         : row.native === true
-          ? '这一节扫描自 AGENTS.md，是原生便签：只能关闭或改写，不能删除；删光自定义便签后仍会回到原文。'
+          ? '这一节扫描自 AGENTS.md：可以改写、关闭或删除。关闭会把这一段从文件里移出并原样暂存，重开时放回原位；删除会真的从文件里切掉这一节。'
           : row.type === 'tool'
             ? '工具声明已改为只读：只能启用或禁用；旧改写保留在库里做记录，不再进入请求。'
             : row.type === 'instructions'
-              ? '标签名与顺序会改变注入文本；正文改写只在插件运行期间生效，AGENTS.md 文件不改动。'
+              ? '标签名与顺序会改变注入文本；正文改写会写回 AGENTS.md（只动这一节），对所有预设生效。'
               : '系统提示词已改为只读：只能启用或禁用；旧改写保留在库里做记录，不再进入请求。'
 
       var acts = []
       acts.push(e(Btn, {
-        key: 'jump', small: true, variant: 'ghost', disabled: props.busy || row.missing === true || row.enabled !== true || offChain,
+        key: 'jump', small: true, variant: 'ghost',
+        disabled: props.busy || row.missing === true || row.enabled !== true || offChain || closed || !canWrite,
         onClick: props.onJump,
-        title: offChain
-          ? '这份 AGENTS.md 在当前工作目录之外，本会话不会注入它；把工作目录切到该子目录后才会生效'
-          : row.enabled !== true ? '这张已关闭，发送页没有这一段' : row.missing === true ? '宿主这次没有提供这一段，无法定位' : '在右侧「发送」页定位这一段并高亮',
+        title: !canWrite
+          ? '文件不可写，这张卡也不能定位；先换一个可写目标'
+          : closed
+            ? '这张已关闭，文件里没有这一段，发送页也没有它；先重新开启'
+            : offChain
+              ? '这份 AGENTS.md 在当前工作目录之外，本会话不会注入它；把工作目录切到该子目录后才会生效'
+              : row.enabled !== true ? '这张已关闭，发送页没有这一段' : row.missing === true ? '宿主这次没有提供这一段，无法定位' : '在右侧「发送」页定位这一段并高亮',
       }, '定位'))
       if (row.type === 'instructions') {
         acts.push(e(Btn, {
-          key: 'rename', small: true, variant: 'ghost', disabled: props.busy,
-          onClick: props.onRename, title: '只改标签名与注入标题，不改 AGENTS.md 文件',
+          key: 'rename', small: true, variant: 'ghost', disabled: props.busy || closed || !canWrite,
+          onClick: props.onRename, title: lockTitle || '改写 AGENTS.md 里这一节的标题行（正文不动，对所有预设生效）',
         }, '改名'))
-        acts.push(e(Btn, { key: 'up', small: true, variant: 'ghost', disabled: props.busy, onClick: props.onMoveUp, title: '上移一位' }, '↑'))
-        acts.push(e(Btn, { key: 'down', small: true, variant: 'ghost', disabled: props.busy, onClick: props.onMoveDown, title: '下移一位' }, '↓'))
+        acts.push(e(Btn, {
+          key: 'up', small: true, variant: 'ghost', disabled: props.busy || closed || !canWrite,
+          onClick: props.onMoveUp, title: lockTitle || '上移一位（会重排磁盘上的小节）',
+        }, '↑'))
+        acts.push(e(Btn, {
+          key: 'down', small: true, variant: 'ghost', disabled: props.busy || closed || !canWrite,
+          onClick: props.onMoveDown, title: lockTitle || '下移一位（会重排磁盘上的小节）',
+        }, '↓'))
       }
       if (row.editable) {
         acts.push(e(Btn, {
-          key: 'edit', small: true, variant: 'ghost', disabled: props.busy,
+          key: 'edit', small: true, variant: 'ghost', disabled: props.busy || closed || !canWrite,
           onClick: active ? props.onCancel : props.onBegin,
+          title: lockTitle || '改写这一张卡的正文（只动这一段）',
         }, active ? '收起' : '改写'))
       }
       if (row.edited && row.editable) {
         acts.push(e(Btn, {
-          key: 'reset', small: true, variant: 'ghost', disabled: props.busy,
-          onClick: props.onReset, title: '恢复成宿主原文',
+          key: 'reset', small: true, variant: 'ghost', disabled: props.busy || closed || !canWrite,
+          onClick: props.onReset, title: lockTitle || '恢复成这张卡改前的原文（会写回磁盘）',
         }, '恢复原文'))
       }
-      if (row.deletable) {
+      if (removable) {
         acts.push(e(Btn, {
-          key: 'remove', small: true, variant: 'danger', disabled: props.busy,
-          onClick: props.onRemove, title: '彻底删除；文件不会被改动，重新扫描也不会再生成本条',
+          key: 'remove', small: true, variant: 'danger', disabled: props.busy || closed || !canWrite,
+          onClick: props.onRemove, title: lockTitle || '从文件里删除这一节（只动这一节，其余字节保留，对所有预设生效）',
         }, '移除'))
       }
       acts.push(e(Switch, {
-        key: 'sw', checked: row.enabled, disabled: props.busy,
-        onChange: props.onToggle, label: row.enabled ? '关闭这张系统便签' : '启用这张系统便签',
+        key: 'sw', checked: row.enabled, disabled: props.busy || !canWrite,
+        onChange: props.onToggle, label: row.type === 'instructions'
+          ? (closed
+            ? '启用：把暂存的原文放回原位'
+            : (row.enabled ? '关闭：把这一节从文件里移出，原样暂存，重开时放回原位' : '启用：把暂存的原文放回原位'))
+          : (row.enabled ? '关闭这张系统便签' : '启用这张系统便签'),
       }))
 
       return e('article', {
@@ -3772,7 +3865,7 @@ window.__ModuleLoader__.load({
             : null,
           !compact || expanded
             ? (row.native === true
-              ? e(Chip, { key: 'native', tone: 'mint', dot: false, title: '扫描自 AGENTS.md 的原生便签，不可删除' }, '原生')
+              ? e(Chip, { key: 'native', tone: 'mint', dot: false, title: '扫描自 AGENTS.md 的原生便签：可改写、关闭或删除' }, '原生')
               : null)
             : null,
           e('span', {
@@ -3845,7 +3938,7 @@ window.__ModuleLoader__.load({
               e(Btn, { key: 'c', small: true, variant: 'ghost', disabled: props.busy, onClick: props.onCancel }, '取消'),
               e(Btn, {
                 key: 's', small: true, primary: true,
-                disabled: props.busy || props.draft.trim() === '',
+                disabled: props.busy || !canWrite || props.draft.trim() === '',
                 onClick: props.onSave,
               }, props.busy ? '保存中…' : '保存改写')))
           : props.open === true
@@ -3935,8 +4028,12 @@ window.__ModuleLoader__.load({
       var saveS = React.useState(false)
       var saving = saveS[0], setSaving = saveS[1]
       // 新建来源便签：只剩 AGENTS.md 标签。系统提示词 / 工具声明只读，不再新建。
-      var newS = React.useState({ open: false, type: 'instructions', title: '', body: '', fileId: '', toolName: '' })
+      var newS = React.useState({ open: false, type: 'instructions', title: '', body: '', fileId: '', revision: '', toolName: '' })
       var fresh = newS[0], setFresh = newS[1]
+      // 开始编辑时那一版的文件版本。保存必须用它，不能用轮询之后行上的
+      // 最新版本——否则外部刚改过文件，面板会拿新版本“证明”自己没冲突，
+      // 把用户开始编辑前的改动盖掉。
+      var editRevRef = React.useRef('')
       var scrollRef = React.useRef(null)
       var restoreRef = React.useRef(0)
       var inflightRef = React.useRef(false)
@@ -4000,6 +4097,17 @@ window.__ModuleLoader__.load({
 
       function begin(row) {
         if (saving) return
+        if (!rowWritable(row)) {
+          setNote('这个 AGENTS.md 不可写（超过 1 MiB 或不在可写候选里）；面板不会写回。')
+          return
+        }
+        if (rowClosed(row)) {
+          setNote('这张卡已关闭并暂存；先打开开关放回原位，再改写。')
+          return
+        }
+        // 版本号在这里固定：之后自动刷新把 row.fileRevision 换成新值，
+        // 保存仍然用开始编辑时的那一版。
+        editRevRef.current = row.fileRevision || ''
         setEditing(row.key)
         setDraft(row.body)
         setNote('')
@@ -4007,85 +4115,126 @@ window.__ModuleLoader__.load({
 
       function save(row) {
         if (saving) return
-        if (draft.trim() === '') { setNote('正文不能为空；要停用请用开关。'); return }
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有写入任何内容。'); return }
+        if (rowClosed(row)) { setNote('这张卡已关闭并暂存；先打开开关再改写。'); return }
+        if (draft.trim() === '') { setNote('正文不能为空；要删除这一节请用「移除」。'); return }
         setSaving(true)
         setNote('')
         call('/note-it/sources', {
-          action: 'update', session: props.session || '', key: row.key, body: draft, enabled: true,
+          action: 'update', session: props.session || '', key: row.key, body: draft,
+          // 开始编辑时那一版，不是轮询后的最新版。
+          expectedRevision: editRevRef.current,
         }).then(function (payload) {
           setSaving(false)
           setEditing(function (current) { return current === row.key ? '' : current })
           setOpen(function (current) { return current === row.key ? '' : current })
           adopt(payload)
-          setNote('已保存。下一次请求按新版本拼装。')
+          var written = payload !== null ? payload.written : null
+          var where = written !== null && written.file ? written.file.display : (row.path || 'AGENTS.md')
+          setNote(written !== null && written.changed === true
+            ? '已写回磁盘「' + where + '」：只改这一张卡，同一份文件被所有预设共享。'
+            : '没有产生改动：文件里没有找到与这张卡匹配的段落，或正文已经相同；请重新扫描后确认。')
+          editRevRef.current = ''
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
       function toggle(row) {
         if (saving) return
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；开关没有改动文件。'); return }
+        var turningOn = row.enabled !== true
         setSaving(true)
         setNote('')
         call('/note-it/sources', {
-          action: 'toggle', session: props.session || '', key: row.key, enabled: row.enabled !== true,
+          action: 'toggle', session: props.session || '', key: row.key, enabled: turningOn,
+          expectedRevision: row.fileRevision || '',
         }).then(function (payload) {
           setSaving(false)
           adopt(payload)
-          setNote(row.enabled !== true ? '已开启。' : '已关闭；下一次装配/请求不再带这一条。')
+          var written = payload !== null ? payload.written : null
+          var where = row.path || 'AGENTS.md'
+          setNote(written !== null && written.changed === true
+            ? (turningOn
+              ? '已把暂存的原文放回「' + where + '」；对所有预设生效。'
+              : '已从「' + where + '」移出这一节并原样暂存；重开时放回原位。')
+            : (turningOn
+              ? '文件里已经是启用状态，没有产生改动。'
+              : '文件里已经没有这一节，没有产生改动。'))
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
       function reset(row) {
         if (saving) return
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有恢复任何内容。'); return }
+        if (rowClosed(row)) {
+          setNote('这张卡已关闭，文件里没有这一节；先打开开关再恢复原文，否则会定位到别的段落。')
+          return
+        }
         setSaving(true)
         setNote('')
         call('/note-it/sources', {
           action: 'reset', session: props.session || '', key: row.key,
+          expectedRevision: row.fileRevision || '',
         }).then(function (payload) {
           setSaving(false)
           setEditing('')
           adopt(payload)
-          setNote('已恢复宿主原文。')
+          var written = payload !== null ? payload.written : null
+          setNote(written !== null && written.changed === true
+            ? '已把这张卡改前的原文写回「' + (row.path || 'AGENTS.md') + '」；对所有预设生效。'
+            : '没有恢复任何内容：文件里没有找到这一节，或正文已经是改前原文。')
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
       function remove(row) {
         if (saving) return
-        if (row.deletable !== true) {
-          setNote('内核级便签不可删除；可以关闭或改写，内核文件不会被改动。')
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有删除任何内容。'); return }
+        if (rowClosed(row)) {
+          setNote('这张卡已关闭，文件里没有这一节，删除不会生效；先打开开关再删除。')
           return
         }
-        if (typeof window !== 'undefined' && !window.confirm('彻底删除「' + row.title + '」？\n\n文件不会被删除；重新扫描也不会再生成这一条，删除后不能恢复。')) return
+        // 与服务端一致：不可删的原生卡不能在这里被放行，owned 卡由 deletable 决定。
+        var removable = row.deletable === true
+        if (!removable) {
+          setNote('这张卡不能从文件里删除；可以关闭或改写。')
+          return
+        }
+        if (typeof window !== 'undefined' && !window.confirm('从「' + (row.path || 'AGENTS.md') + '」里删除这一节「' + row.title + '」？\n\n这会真的修改磁盘文件：只切掉这一节，其余字节（含 BOM / CRLF / 相邻空行）保留；同一份文件被所有预设共享，删除对所有预设生效。')) return
         setSaving(true)
         setNote('')
         call('/note-it/sources', {
           action: 'delete', session: props.session || '', key: row.key,
+          expectedRevision: row.fileRevision || '',
         }).then(function (payload) {
           setSaving(false)
           setEditing('')
           adopt(payload)
-          setNote('已彻底删除。')
+          var written = payload !== null ? payload.written : null
+          setNote(written !== null && written.changed === true
+            ? '已从「' + (row.path || 'AGENTS.md') + '」删除这一节；所有预设都不再看到它。'
+            : '没有删除任何内容：文件里没有找到这一节，可能已被外部改动；请重新扫描后再试。')
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
       function renameInstruction(row) {
-        var manual = row.manual === true
-        var name = window.prompt(manual ? '标签名（只给面板识别，不参与注入）' : '标签名（也是注入时的标题）', row.label || row.title)
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有改名。'); return }
+        if (rowClosed(row)) { setNote('这张卡已关闭，文件里没有这一节；先打开开关再改名。'); return }
+        var name = window.prompt('新的小节标题（会改写「' + (row.path || 'AGENTS.md') + '」里这一节的标题行，正文不动）', row.label || row.title)
         if (name === null) return
         name = String(name).trim()
         if (name === '' || name === (row.label || row.title)) return
@@ -4093,37 +4242,48 @@ window.__ModuleLoader__.load({
         setNote('')
         call('/note-it/sources', {
           action: 'rename-instruction', session: props.session || '', key: row.key, label: name,
+          expectedRevision: row.fileRevision || '',
         }).then(function (payload) {
           setSaving(false)
           adopt(payload)
-          setNote(manual ? '已改名；只影响面板显示，注入正文不变。' : '已改名；下一次请求按新标签拼接。')
+          var written = payload !== null ? payload.written : null
+          setNote(written !== null && written.changed === true
+            ? '已改写「' + (row.path || 'AGENTS.md') + '」里这一节的标题行；同一份文件被所有预设共享。'
+            : '没有改名：文件里没有找到匹配的标题行，可能已被外部改动；请重新扫描后再试。')
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
       function moveInstruction(row, delta) {
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有换位。'); return }
+        if (rowClosed(row)) { setNote('这张卡已关闭，文件里没有这一节；先打开开关再换位。'); return }
         var siblings = (data === null ? [] : data.notes).filter(function (item) {
           return item.type === 'instructions' && item.path === row.path
         })
         var at = siblings.findIndex(function (item) { return item.key === row.key })
         var target = at < 0 ? null : siblings[at + delta]
         if (target === null || target === undefined) return
+        if (rowClosed(target)) { setNote('相邻的卡已关闭并暂存，文件里没有它；先重新开启再换位。'); return }
         setSaving(true)
         setNote('')
         call('/note-it/sources', {
           action: 'move-instruction', session: props.session || '', key: row.key,
           targetKey: target.key, side: delta < 0 ? 'before' : 'after',
+          expectedRevision: row.fileRevision || '',
         }).then(function (payload) {
           setSaving(false)
           adopt(payload)
-          setNote('已换位；标签按新顺序拼接。')
+          var written = payload !== null ? payload.written : null
+          setNote(written !== null && written.changed === true
+            ? '已重排「' + (row.path || 'AGENTS.md') + '」里的小节顺序；所有预设都按新顺序拼装。'
+            : '没有换位：文件里的段落顺序与面板预期不一致，可能是外部改过；请重新扫描后再试。')
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
@@ -4133,8 +4293,16 @@ window.__ModuleLoader__.load({
           setNote('先选一个 AGENTS.md 目标文件；未创建的作用域也可以选。')
           return
         }
+        var files = data !== null && Array.isArray(data.instructionFiles) ? data.instructionFiles : []
+        var target = files.find(function (file) { return file.id === fresh.fileId }) || null
+        if (target !== null && target.truncated === true) {
+          setNote('目标文件超过 1 MiB，只读到了前一段；写入会截掉后半部分，换一个目标。')
+          return
+        }
+        // 正常路径用选中时记下的版本；只有默认目标没走选择回调时才从清单补一次。
+        var targetRevision = fresh.revision !== '' ? fresh.revision : fileRevisionOf(target)
         if (fresh.title.trim() === '' || fresh.body.trim() === '') {
-          setNote('标签名和正文都要填；空标签不会注入。')
+          setNote('小节标题和正文都要填；空指令不会注入。')
           return
         }
         setSaving(true)
@@ -4143,15 +4311,21 @@ window.__ModuleLoader__.load({
           action: 'create', session: props.session || '',
           type: 'instructions', title: fresh.title.trim(), body: fresh.body,
           fileId: fresh.fileId,
+          // 选中目标时记下的版本，不拿提交前轮询到的新版本。
+          expectedRevision: targetRevision,
         }).then(function (payload) {
           setSaving(false)
           adopt(payload)
-          setFresh({ open: false, type: 'instructions', title: '', body: '', fileId: '', toolName: '' })
-          setNote('已新建 AGENTS.md 标签；只在当前预设里默认开启。')
+          var written = payload !== null ? payload.written : null
+          var where = target !== null ? (target.display || target.path || 'AGENTS.md') : 'AGENTS.md'
+          setFresh({ open: false, type: 'instructions', title: '', body: '', fileId: '', revision: '', toolName: '' })
+          setNote(written !== null && written.changed === true
+            ? '已写入「' + where + '」：只追加这一节，同一份文件被所有预设共享。'
+            : '没有写入任何内容：目标文件没有变化，请重新扫描后确认。')
           if (props.onChanged) props.onChanged()
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
         })
       }
 
@@ -4489,7 +4663,16 @@ window.__ModuleLoader__.load({
           })()) : null,
           e(Btn, {
             key: 'fresh', small: true, variant: 'ghost', disabled: scanning || saving,
-            onClick: function () { setNote(''); setFresh(Object.assign({}, fresh, { open: !fresh.open })) },
+            onClick: function () {
+              setNote('')
+              if (fresh.open) { setFresh(Object.assign({}, fresh, { open: false })); return }
+              // 目标若在面板里已有默认值、用户又没重新点选，就在展开时把版本补上：
+              // 这是开始填写的时刻，不是提交前轮询到的时刻。
+              var pending = data !== null && Array.isArray(data.instructionFiles)
+                ? data.instructionFiles.find(function (file) { return file.id === fresh.fileId }) || null
+                : null
+              setFresh(Object.assign({}, fresh, { open: true, revision: fresh.revision || fileRevisionOf(pending) }))
+            },
           }, fresh.open ? '收起新建' : '+ 新建便签'),
           e(Btn, {
             key: 'rescan', small: true, variant: 'ghost', disabled: scanning,
@@ -4499,15 +4682,18 @@ window.__ModuleLoader__.load({
           var globalFiles = Array.isArray(data.instructionFiles)
             ? data.instructionFiles.filter(function (file) { return file.scope !== 'project' })
             : []
+          var pickedFile = globalFiles.find(function (file) { return file.id === fresh.fileId }) || null
           var createReady = saving !== true && fresh.body.trim() !== ''
             && fresh.fileId !== '' && fresh.title.trim() !== ''
+            && !(pickedFile !== null && pickedFile.truncated === true)
           var titleInput = e('input', {
-            key: 'title', className: 'pm-input', placeholder: '标签名（只给面板识别，不参与注入）', value: fresh.title,
+            key: 'title', className: 'pm-input', placeholder: '小节标题（会写成文件里的标题行）', value: fresh.title,
+            title: '会作为 Markdown 标题写进目标文件，不只是面板显示',
             onChange: function (event) { setFresh(Object.assign({}, fresh, { title: event.target.value })) },
           })
           var bodyInput = e('textarea', {
             key: 'body', className: 'pm-area', style: { marginTop: 5, minHeight: 90 },
-            placeholder: '这个标签要模型遵守的内容',
+            placeholder: '这一节要模型遵守的内容',
             value: fresh.body,
             onChange: function (event) { setFresh(Object.assign({}, fresh, { body: event.target.value })) },
           })
@@ -4523,11 +4709,15 @@ window.__ModuleLoader__.load({
                   label: (file.display || file.path) + (file.exists === true ? '' : '（未创建）'),
                 }
               }),
-              onChange: function (value) { setFresh(Object.assign({}, fresh, { fileId: value })) },
+              onChange: function (value) {
+                var picked = globalFiles.find(function (file) { return file.id === value }) || null
+                // 选中那一刻的版本；提交前自动轮询换了版本也不跟着换。
+                setFresh(Object.assign({}, fresh, { fileId: value, revision: fileRevisionOf(picked) }))
+              },
             }))
           body.push(e('div', { key: 'fresh', className: 'pm-card', style: { margin: '4px 0 8px', padding: '8px 9px' } },
             e('div', { className: 'pm-tiny', style: { marginBottom: 5, lineHeight: 1.55 } },
-              '给一个 AGENTS.md 追加一个标签。标签按顺序拼接成指令，可改名、改正文、删除；文件不存在也能先生效，不写磁盘。'),
+              '给一个 AGENTS.md 追加一节指令：标题与正文分开填，标题会写成 Markdown 标题行。会真的写进目标文件（只加这一节，其余字节保留）；同一份文件被所有预设共享。'),
             fileRow,
             titleInput,
             bodyInput,
@@ -4536,7 +4726,7 @@ window.__ModuleLoader__.load({
               e('span', { style: { flex: 1 } }),
               e(Btn, {
                 small: true, variant: 'ghost',
-                onClick: function () { setFresh({ open: false, type: 'instructions', title: '', body: '', fileId: '', toolName: '' }) },
+                onClick: function () { setFresh({ open: false, type: 'instructions', title: '', body: '', fileId: '', revision: '', toolName: '' }) },
               }, '取消'),
               e(Btn, {
                 small: true, primary: true, disabled: !createReady,
@@ -4639,7 +4829,7 @@ window.__ModuleLoader__.load({
           e('span', { className: 'pm-colhead__title' }, '系统'),
           e(Chip, { key: 'c', tone: 'cyan', dot: false }, data !== null && data.presetName ? '跟随预设 · ' + data.presetName : '拆成便签再拼装')),
         e('div', { key: 'hint', className: 'pm-hint' },
-          '把系统提示词、AGENTS.md 与工具声明拆成一张张便签。系统提示词与工具声明只读，只能启用或禁用；AGENTS.md 的标签可以改名、换位、改写与删除，注入文本按标签顺序拼接，不改磁盘文件。'),
+          '把系统提示词、AGENTS.md 与工具声明拆成一张张便签。系统提示词与工具声明只读，只能启用或禁用；AGENTS.md 的便签可以改名、换位、改写、关闭与删除，每一次都直接写回磁盘文件（只动目标那一节，BOM / CRLF / 相邻空行保留），且对所有预设生效。'),
         e(SkillsBlock, {
           key: 'skills', skills: props.skills, busy: props.skillsBusy,
           onToggle: props.onToggleSkill, onAll: props.onAllSkills,
@@ -4959,9 +5149,11 @@ window.__ModuleLoader__.load({
       var draft = draftS[0], setDraft = draftS[1]
       var noteS = React.useState('')
       var note = noteS[0], setNote = noteS[1]
-      var newS = React.useState({ open: false, fileId: '', title: '', body: '' })
+      var newS = React.useState({ open: false, fileId: '', revision: '', title: '', body: '' })
       var fresh = newS[0], setFresh = newS[1]
       var inflight = React.useRef(false)
+      // 开始编辑时的文件版本；保存不跟着自动轮询走。
+      var editRevRef = React.useRef('')
 
       function load(force) {
         // 没有显式 session 时让宿主回退到活跃工作区，和快照的行为保持一致；
@@ -5001,100 +5193,194 @@ window.__ModuleLoader__.load({
           return payload
         }).catch(function (failure) {
           setSaving(false)
-          setNote(failure.message)
+          setNote(writeFailureText(failure))
           return null
         })
       }
 
       function toggle(row) {
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；开关没有改动文件。'); return Promise.resolve(null) }
+        var turningOn = row.enabled !== true
         return run(function () {
           return call('/note-it/sources', {
             action: 'toggle', session: props.session || '', key: row.key,
-            enabled: row.enabled !== true, modeId: props.modeId || '',
+            enabled: turningOn, modeId: props.modeId || '',
+            // 版本号：外部改过文件时服务端报冲突，不覆盖别人的改动。
+            expectedRevision: row.fileRevision || '',
           })
+        }).then(function (payload) {
+          if (payload !== null && row.type === 'instructions') {
+            var written = payload.written || null
+            // 开关真的动了磁盘：说清楚「改的是文件、所有预设都受影响」，
+            // 而不是含糊的「已保存」。
+            setNote(written !== null && written.changed === true
+              ? (turningOn
+                ? '已把暂存的原文放回「' + (row.path || 'AGENTS.md') + '」，对所有预设生效。'
+                : '已从「' + (row.path || 'AGENTS.md') + '」移出这一节，原样暂存；重开时放回原位，对所有预设生效。')
+              : (turningOn ? '文件里已经是启用状态，没有产生改动。' : '文件里已经没有这一节，没有产生改动。'))
+          } else if (payload !== null) {
+            setNote(turningOn ? '已启用。' : '已关闭；下一次请求不再带这一条。')
+          }
+          return payload
         })
       }
 
       function begin(row) {
         if (saving) return
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写（超过 1 MiB 或不在可写候选里）；面板不会写回。'); return }
+        if (rowClosed(row)) { setNote('这张卡已关闭并暂存；先打开开关放回原位，再改写。'); return }
+        editRevRef.current = row.fileRevision || ''
         setEditing(row.key)
         setDraft(row.body)
         setNote('')
       }
 
       function save(row) {
-        if (draft.trim() === '') { setNote('正文不能为空；要停用请用开关。'); return Promise.resolve(null) }
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有写入任何内容。'); return Promise.resolve(null) }
+        if (rowClosed(row)) { setNote('这张卡已关闭并暂存；先打开开关再改写。'); return Promise.resolve(null) }
+        if (draft.trim() === '') { setNote('正文不能为空；要删除这一节请用「移除」。'); return Promise.resolve(null) }
         return run(function () {
           return call('/note-it/sources', {
             action: 'update', session: props.session || '', key: row.key,
-            body: draft, enabled: true, modeId: props.modeId || '',
+            body: draft, modeId: props.modeId || '',
+            // 开始编辑时那一版，不是轮询后的最新版。
+            expectedRevision: editRevRef.current,
           })
         }).then(function (payload) {
           if (payload !== null) {
             setEditing(function (current) { return current === row.key ? '' : current })
             setOpen(function (current) { return current === row.key ? '' : current })
-            setNote(row.depth > 1
-              ? '已保存；这条只对工作目录在该子目录下的会话生效。'
-              : '已保存；下一次请求生效。')
+            var written = payload.written || null
+            var where = written !== null && written.file ? written.file.display : (row.path || 'AGENTS.md')
+            setNote(written !== null && written.changed === true
+              ? '已写回磁盘「' + where + '」：只改这一张卡，同一份文件被所有预设共享。'
+              : '没有产生改动：文件里没有找到与这张卡匹配的段落，或正文已经相同；请重新扫描后确认。')
+            editRevRef.current = ''
           }
           return payload
         })
       }
 
       function reset(row) {
+        // 重置 = 把这张卡改前的原文写回磁盘（不是只改内存）。
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有恢复任何内容。'); return Promise.resolve(null) }
+        if (rowClosed(row)) {
+          setNote('这张卡已关闭，文件里没有这一节；先打开开关再恢复原文，否则会定位到别的段落。')
+          return Promise.resolve(null)
+        }
         return run(function () {
           return call('/note-it/sources', {
-            action: 'reset', session: props.session || '', key: row.key, modeId: props.modeId || '',
+            action: 'reset', session: props.session || '', key: row.key,
+            expectedRevision: row.fileRevision || '',
           })
+        }).then(function (payload) {
+          if (payload !== null) {
+            var written = payload.written || null
+            setNote(written !== null && written.changed === true
+              ? '已把改前原文写回「' + (row.path || 'AGENTS.md') + '」，对所有预设生效。'
+              : '没有恢复任何内容：文件里没有找到这一节，或正文已经是改前原文。')
+          }
+          return payload
         })
       }
 
       function remove(row) {
-        if (!window.confirm('彻底删除「' + row.title + '」？\n\nAGENTS.md 文件本身不会改；重新扫描也不会再生成本条。')) return Promise.resolve(null)
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有删除任何内容。'); return Promise.resolve(null) }
+        if (rowClosed(row)) {
+          setNote('这张卡已关闭，文件里没有这一节，删除不会生效；先打开开关再删除。')
+          return Promise.resolve(null)
+        }
+        // 删除真的会改文件：把这一节从 AGENTS.md 里切掉。必须先把后果说清楚。
+        if (!window.confirm('从「' + (row.path || 'AGENTS.md') + '」里删除这一节「' + row.title + '」？\n\n这会真的修改磁盘文件：只切掉这一节，其余字节（含 BOM / CRLF / 相邻空行）保留；同一份文件被所有预设共享，所以对所有预设生效。')) return Promise.resolve(null)
         return run(function () {
           return call('/note-it/sources', {
             action: 'delete', session: props.session || '', key: row.key,
+            expectedRevision: row.fileRevision || '',
           })
+        }).then(function (payload) {
+          if (payload !== null) {
+            var written = payload.written || null
+            setNote(written !== null && written.changed === true
+              ? '已从「' + (row.path || 'AGENTS.md') + '」删除这一节；所有预设都不再看到它。'
+              : '没有删除任何内容：文件里没有找到这一节，可能已被外部改动；请重新扫描后再试。')
+          }
+          return payload
         })
       }
 
       function rename(row) {
-        var next = window.prompt('标签名（只改注入标题，不改 AGENTS.md 文件）', row.label || row.title)
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有改名。'); return Promise.resolve(null) }
+        if (rowClosed(row)) { setNote('这张卡已关闭，文件里没有这一节；先打开开关再改名。'); return Promise.resolve(null) }
+        var next = window.prompt('新的小节标题（会改写「' + (row.path || 'AGENTS.md') + '」里这一节的标题行，正文不动）', row.label || row.title)
         if (next === null) return Promise.resolve(null)
         var label = next.trim()
         if (label === '') { setNote('标签名不能为空'); return Promise.resolve(null) }
         return run(function () {
           return call('/note-it/sources', {
             action: 'rename-instruction', session: props.session || '', key: row.key, label: label,
+            expectedRevision: row.fileRevision || '',
           })
+        }).then(function (payload) {
+          if (payload !== null) {
+            var written = payload.written || null
+            setNote(written !== null && written.changed === true
+              ? '已改写「' + (row.path || 'AGENTS.md') + '」里这一节的标题行；同一份文件被所有预设共享。'
+              : '没有改名：文件里没有找到匹配的标题行，可能已被外部改动；请重新扫描后再试。')
+          }
+          return payload
         })
       }
 
       function move(row, delta) {
+        if (!rowWritable(row)) { setNote('这个 AGENTS.md 不可写；没有换位。'); return Promise.resolve(null) }
+        if (rowClosed(row)) { setNote('这张卡已关闭，文件里没有这一节；先打开开关再换位。'); return Promise.resolve(null) }
         var siblings = rows.filter(function (entry) { return entry.path === row.path })
         var at = siblings.findIndex(function (entry) { return entry.key === row.key })
         var target = siblings[at + delta]
         if (target === undefined) return Promise.resolve(null)
+        if (rowClosed(target)) { setNote('相邻的卡已关闭并暂存，文件里没有它；先重新开启再换位。'); return Promise.resolve(null) }
         return run(function () {
           return call('/note-it/sources', {
             action: 'move-instruction', session: props.session || '', key: row.key,
             targetKey: target.key, side: delta < 0 ? 'before' : 'after',
+            expectedRevision: row.fileRevision || '',
           })
+        }).then(function (payload) {
+          if (payload !== null) {
+            var written = payload.written || null
+            setNote(written !== null && written.changed === true
+              ? '已重排「' + (row.path || 'AGENTS.md') + '」里的小节顺序；所有预设都按新顺序拼装。'
+              : '没有换位：文件里的段落顺序与面板预期不一致，可能是外部改过；请重新扫描后再试。')
+          }
+          return payload
         })
       }
 
       function create() {
         if (fresh.fileId === '') { setNote('先选一个项目 AGENTS.md；未创建的文件也可以选。'); return Promise.resolve(null) }
-        if (fresh.title.trim() === '' || fresh.body.trim() === '') { setNote('标题和正文都要填；空指令块不会注入。'); return Promise.resolve(null) }
+        var picked = files.find(function (file) { return file.id === fresh.fileId }) || null
+        if (picked !== null && picked.truncated === true) {
+          setNote('目标文件超过 1 MiB，只读到了前一段；写入会截掉后半部分，换一个目标。')
+          return Promise.resolve(null)
+        }
+        // 正常路径用选中时记下的版本；默认目标没走选择回调时从清单补一次。
+        var pickedRevision = fresh.revision !== '' ? fresh.revision : fileRevisionOf(picked)
+        if (fresh.title.trim() === '' || fresh.body.trim() === '') { setNote('标题和正文都要填；空指令不会注入。'); return Promise.resolve(null) }
         return run(function () {
           return call('/note-it/sources', {
             action: 'create', session: props.session || '', type: 'instructions',
             fileId: fresh.fileId, title: fresh.title.trim(), body: fresh.body,
+            // 选中目标时记下的版本；提交前轮询换了版本也不跟着换。
+            expectedRevision: pickedRevision,
           })
         }).then(function (payload) {
           if (payload !== null) {
-            setFresh({ open: false, fileId: '', title: '', body: '' })
-            setNote('已新建项目指令块；只在当前预设里默认开启。')
+            var written = payload.written || null
+            var where = picked !== null ? (picked.display || picked.path || 'AGENTS.md') : 'AGENTS.md'
+            setFresh({ open: false, fileId: '', revision: '', title: '', body: '' })
+            setNote(written !== null && written.changed === true
+              ? '已写入「' + where + '」：只追加这一节，对所有预设生效。'
+              : '没有写入任何内容：目标文件没有变化，请重新扫描后确认。')
           }
           return payload
         })
@@ -5131,7 +5417,12 @@ window.__ModuleLoader__.load({
             e(Chip, { key: 'c', tone: 'cyan', dot: false }, '随工作区'),
             e(Btn, {
               key: 'fresh', small: true, variant: 'ghost', disabled: saving,
-              onClick: function () { setNote(''); setFresh(Object.assign({}, fresh, { open: !fresh.open })) },
+              onClick: function () {
+                setNote('')
+                if (fresh.open) { setFresh(Object.assign({}, fresh, { open: false })); return }
+                var pending = files.find(function (file) { return file.id === fresh.fileId }) || null
+                setFresh(Object.assign({}, fresh, { open: true, revision: fresh.revision || fileRevisionOf(pending) }))
+              },
             }, fresh.open ? '收起新建' : '+ 新建便签')),
           e('div', { key: 'b', className: 'pm-block__body' },
             error !== '' ? e('div', { key: 'e', className: 'pm-warn', style: { marginBottom: 5 } }, error) : null,
@@ -5139,7 +5430,7 @@ window.__ModuleLoader__.load({
             fresh.open === true
               ? e('div', { key: 'fresh', className: 'pm-card', style: { marginBottom: 7, padding: '8px 9px' } },
                 e('div', { className: 'pm-tiny', style: { marginBottom: 5, lineHeight: 1.55 } },
-                  '给项目里的 AGENTS.md 追加一节独立指令。文件还没创建也能先生效，注入时按这个路径单独成段，不改磁盘。'),
+                  '给项目里的 AGENTS.md 追加一节独立指令。标题与正文分开填；会真的写进目标文件（只加这一节，其余字节保留），对所有预设生效。'),
                 e('div', { key: 'f', style: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 } },
                   e('span', { className: 'pm-tiny', style: { whiteSpace: 'nowrap' } }, '目标'),
                   e(Select, {
@@ -5148,10 +5439,15 @@ window.__ModuleLoader__.load({
                     options: files.map(function (file) {
                       return { value: file.id, label: (file.display || file.path) + (file.exists === true ? '' : '（未创建）') }
                     }),
-                    onChange: function (value) { setFresh(Object.assign({}, fresh, { fileId: value })) },
+                    onChange: function (value) {
+                      var picked = files.find(function (file) { return file.id === value }) || null
+                      // 选中那一刻的版本，不拿提交前轮询到的新版本。
+                      setFresh(Object.assign({}, fresh, { fileId: value, revision: fileRevisionOf(picked) }))
+                    },
                   })),
                 e('input', {
-                  key: 't', className: 'pm-input', placeholder: '标题（只给你看）', value: fresh.title,
+                  key: 't', className: 'pm-input', placeholder: '小节标题（会写成文件里的标题行）', value: fresh.title,
+                  title: '会作为 Markdown 标题写进目标文件，不只是面板显示',
                   onChange: function (event) { setFresh(Object.assign({}, fresh, { title: event.target.value })) },
                 }),
                 e('textarea', {
@@ -5164,9 +5460,14 @@ window.__ModuleLoader__.load({
                   e('span', { style: { flex: 1 } }),
                   e(Btn, {
                     small: true, variant: 'ghost',
-                    onClick: function () { setFresh({ open: false, fileId: '', title: '', body: '' }) },
+                    onClick: function () { setFresh({ open: false, fileId: '', revision: '', title: '', body: '' }) },
                   }, '取消'),
-                  e(Btn, { small: true, primary: true, disabled: saving || fresh.fileId === '', onClick: create }, '创建')))
+                  e(Btn, {
+                    small: true, primary: true,
+                    disabled: saving || fresh.fileId === ''
+                      || (files.find(function (file) { return file.id === fresh.fileId }) || {}).truncated === true,
+                    onClick: create,
+                  }, '创建')))
               : null,
             data === null
               ? e('div', { key: 'l', className: 'pm-dim' }, '读取中…')
@@ -6708,10 +7009,9 @@ window.__ModuleLoader__.load({
       /**
        * 发送页的工作区指令卡。
        *
-       * 请求里可能同时留着宿主基线（agent-instructions）和本插件的替代消息
-       * （note-instructions）。模型只按最后一条走，两张都铺出来就是
-       * 同一份 AGENTS.md 的两张卡。这里只显示当前生效的那一份，并把被替代的
-       * 基线数量写进摘要，不另外占一个容器。
+       * 旧会话日志里可能同时留着宿主基线（agent-instructions）和插件早期写下的
+       * 替代消息（note-instructions）。插件现在不再注入替代消息，那一条只是历史；
+       * 这里只显示一条，并把「日志里还有几条旧消息」写进摘要，不占额外容器。
        */
       function instructionPartCard(fallback) {
         if (effectiveInstruction === null) return null
@@ -6721,8 +7021,10 @@ window.__ModuleLoader__.load({
         // 不能让一张历史卡看起来像“按磁盘推演”。
         if (fallback === true) bits.push('磁盘推演不可用 · 上次实发')
         if (effectiveInstruction.files > 0) bits.push(effectiveInstruction.files + ' 个文件')
-        if (effectiveInstruction.kind === 'note-instructions') bits.push('便签临时替代')
-        if (superseded > 0) bits.push('已替代 ' + superseded + ' 条基线')
+        // 旧版插件写进日志的替代消息不再代表当前生效内容：它只是历史记录。
+        // 说成「便签临时替代」会让人以为这一轮还会再发一条替代消息。
+        if (effectiveInstruction.kind === 'note-instructions') bits.push('历史记录 · 旧版替代（已废弃）')
+        if (superseded > 0) bits.push('日志里另有 ' + superseded + ' 条旧指令消息')
         return partCard({
           key: 'agent-instructions',
           kind: 'agent-instructions',

@@ -81,6 +81,103 @@ guard("kind: 'exact'", 'panel routes register as exact paths')
 // Reordering is one primitive over two independently numbered lists. The two
 // key-arithmetic moves it replaced could tie, and a tie moved the note the wrong way.
 guard('moveItem', 'one reorder primitive instead of two key-arithmetic moves')
+// 本轮两条硬约束，任何一条回退都会让真实会话重新出现「两条重复的 AGENTS.md 注入」
+// 或「PTC 的 tools:sdk 在预演里是空的」。
+guard('assembleContextForAgent(', 'preview assembly must mirror the host assembleContextFor contract')
+guard('captureToolStep(', 'preview assembly must capture the step\'s ToolStep, or tools:sdk renders empty')
+guard('writeInstructionEdit(', 'panel edits must write back to the target AGENTS.md')
+if (index.includes('sourceInstructions.rewrite(')) {
+  failures.push('the plugin must not rewrite instruction messages in agent/pre-step')
+}
+if (index.includes("kind: 'note-instructions'")) {
+  failures.push('the plugin must not inject note-instructions replacement messages')
+}
+const instructionEdit = read('lib/instruction-edit.mjs')
+if (!instructionEdit.includes('detectStyle(') || !instructionEdit.includes('BOM')) {
+  failures.push('instruction edits must preserve BOM and CRLF byte-for-byte')
+}
+const instructionWrite = read('lib/instruction-write.mjs')
+if (!instructionWrite.includes("code: 'conflict'")) {
+  failures.push('write-back must report an external-edit conflict instead of overwriting')
+}
+if (!instructionWrite.includes('chainHasLink(')) {
+  failures.push('write-back must refuse symlinked instruction files')
+}
+// 本轮新增的硬约束：任何一条回退都会让用户重新遇到「改一段吃掉整节」「关闭只改内存」
+// 「上次实发只发了第一句」或「ToolStep 从错误入口导入」。
+if (!instructionWrite.includes("code: 'too-large'")) {
+  failures.push('write-back must refuse truncated (>1 MiB) instruction files')
+}
+// 本轮：列表字段、开关持久化、卡片精确剪切、BOM 标题识别。
+const sources = read('lib/sources.mjs')
+if (!index.includes('note.stashed === true') || !index.includes('note.canRestore === true')) {
+  failures.push('the sources list must read stashed/canRestore from the row, never note.meta')
+}
+if (!sources.includes('out.stash')) {
+  failures.push('normalizeMeta must persist the stash, or re-enabling loses the original bytes')
+}
+if (!sources.includes('out.baseOriginal')) {
+  failures.push('normalizeMeta must persist baseOriginal, or reset becomes a no-op')
+}
+if (!sources.includes('setEnabled(note, patch.enabled === true')) {
+  failures.push('the instruction switch must go through setEnabled so enabledByMode is honoured')
+}
+if (!instructionEdit.includes('cutRange(')) {
+  failures.push('disabling a card must cut an exact range instead of clamping the junction')
+}
+if (!/\\uFEFF\?\(#\{1,6\}\)/.test(sources)) {
+  failures.push('heading detection must tolerate a leading BOM')
+}
+if (!instructionWrite.includes("reason: 'already-disabled'")) {
+  failures.push('disabling an already-disabled card must be a no-op, not delete the next card')
+}
+if (!sources.includes('markOwned')) {
+  failures.push('cards created through the panel must be marked owned so they stay deletable')
+}
+if (!instructionEdit.includes('findParagraphRange(') || !instructionEdit.includes('listParagraphs(')) {
+  failures.push('instruction edits must operate on paragraph cards, not whole sections')
+}
+const instructionStash = read('lib/instruction-stash.mjs')
+if (!instructionStash.includes('extractParagraphs(') || !instructionStash.includes('unstashParagraphs(')) {
+  failures.push('toggling a section must stash and restore the original bytes')
+}
+if (/<!--/.test(instructionStash)) {
+  failures.push('disabled instruction text must never be embedded as an HTML comment')
+}
+const requestInfo = read('lib/request-info.mjs')
+if (!requestInfo.includes('export function liveBoundary(')) {
+  failures.push('the live-request boundary must come from the last assistant/message, not request/header.seq')
+}
+if (!index.includes("'@deepseek-ai/dsh-tools/pipeline'")) {
+  failures.push('ToolStep must be imported from @deepseek-ai/dsh-tools/pipeline (the main entry does not export it)')
+}
+if (!index.includes('assembly.tools') && !index.includes('preview.snapshot?.tools')) {
+  failures.push('tool schemas must prefer the assembly result over the live tool table')
+}
+// 测试文件必须先隔离两个 home，再导入业务模块，否则一次写回会落到真实 ~/.dsh。
+for (const file of jsFiles.filter((path) => path.includes('instruction-'))) {
+  if (!file.includes('test')) continue
+  const body = readFileSync(file, 'utf8')
+  if (body.includes('writeInstructionEdit') || body.includes('listInstructionFiles')) {
+    if (!body.includes('process.env.DSH_HOME =') || !body.includes('process.env.DSH_AGENTS_HOME =')) {
+      failures.push('instruction tests must isolate DSH_HOME / DSH_AGENTS_HOME: ' + relative(root, file))
+    }
+  }
+}
+const inspect = read('lib/inspect.mjs')
+if (!inspect.includes('renderPromptText(')) {
+  failures.push('the panel must render prompts with the host renderPrompt rules')
+}
+if (!inspect.includes("source === 'preview'")) {
+  failures.push('section lookup must not mix preview and live snapshots')
+}
+// 测试文件里两个 test( 之间没有闭合，会让整个文件只剩第一个用例，其余静默消失。
+for (const file of jsFiles.filter((path) => path.includes('test'))) {
+  const body = readFileSync(file, 'utf8')
+  if (/^test\(/m.test(body) && !/^\}\)/m.test(body)) {
+    failures.push('test file looks unbalanced: ' + relative(root, file))
+  }
+}
 // A conflict means the file changed under the cache. Without dropping it the panel
 // re-reads the stale revision, every later write conflicts, and nothing can be saved.
 guard('if (error instanceof ConflictError) cache = null', 'a conflict must drop the stale cache')

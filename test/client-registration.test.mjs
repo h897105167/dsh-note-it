@@ -553,7 +553,10 @@ test('发送页只铺当前生效的工作区指令，作用域清单不再出�
   assert.ok(/lastSeq/.test(src), '按最后一次出现判断谁生效')
   assert.ok(/row === effectiveInstruction \? instructionPartCard\(lens === 'preview'\) : null/.test(src), '被替代的基线不再单独成卡')
   assert.ok(/磁盘推演不可用 · 上次实发/.test(src), '拿不到推演时标明这是上次实发')
-  assert.ok(/已替代 ' \+ superseded \+ ' 条基线/.test(src), '在摘要里说明替代关系，不另占容器')
+  // 插件不再注入替代消息：日志里多出来的旧指令只按「历史记录」计数，不再说
+  // 成「已替代 N 条基线」——那会让人以为这一轮还会再发一条替代消息。
+  assert.ok(/日志里另有 ' \+ superseded \+ ' 条旧指令消息/.test(src), '在摘要里说明历史条数，不另占容器')
+  assert.ok(/历史记录 · 旧版替代（已废弃）/.test(src), '旧版替代消息要标成历史记录')
   assert.ok(/if \(lens !== 'preview'\) return null/.test(src), '预演看磁盘推演，实发才看日志')
   assert.ok(/lens === 'preview' && instructionPreview !== null/.test(src), '预演时日志那一份让位给推演卡')
   assert.ok(/snap\.instructions\.source !== 'history'/.test(src), '历史回退不算磁盘推演')

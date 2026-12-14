@@ -17,7 +17,7 @@ import {
   renderSourceInstructions,
   splitInstructionText,
 } from '../lib/sources.mjs'
-import { createInstructionOverride } from '../lib/instruction-override.mjs'
+import { createInstructionOverride, isLegacyInstructionMessage } from '../lib/instruction-override.mjs'
 import { createToolOverride } from '../lib/tool-override.mjs'
 
 const agentText = [
@@ -584,7 +584,9 @@ test('工作区指令：关闭一节、改写一节，渲染结果保留其他�
   assert.equal(assembled[0].text.includes('只跑单测'), true, '改写的测试节出现')
   assert.equal(assembled[0].text.includes('总则：先读再改。'), true, '其他节保留')
   const rendered = renderSourceInstructions(files, state)
-  assert.equal(rendered.overridden, true)
+  // 运行期临时替代已经移除：磁盘是唯一真相，overridden 恒为 false。库里的
+  // 改写/关闭只用来解释历史，不再改变「现在发什么」。
+  assert.equal(rendered.overridden, false)
   assert.equal(rendered.text.includes('只跑单测'), true)
 })
 
@@ -1587,36 +1589,15 @@ test('工具覆盖：只关闭（deny），不再注册改写影子', () => {
   assert.ok(calls.some((call) => call.kind === 'unrestrict'))
 })
 
-test('没有改写时也给原生 AGENTS.md 消息补区间，实发视图能逐节定位', () => {
-  const text = '# 规则\n\n原文\n'
-  const state = normalizeSourceState({
-    notes: {
-      'ins:c:/w/agents.md#0:规则': {
-        type: 'instructions', title: '规则', body: text, original: text,
-        origin: { kind: 'custom', name: '自定义' }, enabled: true,
-        meta: { path: 'C:/w/AGENTS.md', index: 0 },
-      },
-    },
-  })
-  const store = { raw: () => state, state: () => state }
-  const override = createInstructionOverride({ store })
-  const files = [{ path: 'C:/w/AGENTS.md', display: 'AGENTS.md', exists: true, text }]
-  const rendered = renderSourceInstructions(files, state, '')
-  const baseline = {
-    kind: 'enter',
-    messages: [{
-      role: 'user', content: [{ type: 'text', text: rendered.text }],
-      source: { kind: 'agent-instructions', form: 'instructions' },
-    }],
-  }
-  const out = override.rewrite(baseline, { sessionId: 's-native', files })
-  assert.equal(out.messages[0].content[0].text, rendered.text, '正文一个字符都不改')
-  const spans = out.messages[0].source?.noteIt?.instructionSpans
-  assert.ok(Array.isArray(spans) && spans.length === 1, '只补区间')
-  assert.equal(rendered.text.slice(spans[0].start, spans[0].end).trimEnd(), '# 规则\n\n原文')
+test('插件不再改写 pre-step 消息：createInstructionOverride 没有 rewrite', () => {
+  const override = createInstructionOverride({ store: { raw: () => ({ notes: {} }), state: () => ({ notes: {} }) } })
+  // 这是本轮的硬约束：宿主的 dsh-agent-instructions 已经提供基线，插件再补一条
+  // 替代消息就是上下文里的第二份工作区指令（真实会话里看到的两条重复注入）。
+  assert.equal(typeof override.rewrite, 'undefined', '不许再有 pre-step 改写入口')
+  assert.deepEqual(Object.keys(override).sort(), ['effective', 'invalidate', 'lastDigest'])
 })
 
-test('工作区指令覆盖：基线替换一次，改动后补一条替代消息，撤销后补恢复消息', () => {
+test('旧版替代消息被识别为历史记录，且不再影响当前生效正文', () => {
   const state = normalizeSourceState({
     notes: {
       'ins:c:/w/agents.md#0:0': {
@@ -1625,39 +1606,18 @@ test('工作区指令覆盖：基线替换一次，改动后补一条替代消�
       },
     },
   })
-  const store = { raw: () => state, state: () => state }
-  const override = createInstructionOverride({ store })
+  const override = createInstructionOverride({ store: { raw: () => state, state: () => state } })
   const files = [{ path: 'C:/w/AGENTS.md', name: 'AGENTS.md', display: 'AGENTS.md', exists: true, text: '# 规则\n\n原文\n' }]
-  const baseline = {
-    kind: 'enter',
-    messages: [{
-      role: 'user', content: [{ type: 'text', text: '<system-reminder>原文</system-reminder>' }],
-      source: { kind: 'agent-instructions', form: 'instructions', changes: [] },
-    }],
-  }
-  const first = override.rewrite(baseline, { sessionId: 's1', files })
-  assert.equal(first.messages.length, 1)
-  assert.match(first.messages[0].content[0].text, /便签版本/)
-  assert.match(first.messages[0].content[0].text, /temporary replacement/)
-  const framed = first.messages[0]
-  const framedSpans = framed.source?.noteIt?.instructionSpans
-  assert.ok(Array.isArray(framedSpans) && framedSpans.length === 1, '替代消息带上便签区间')
-  assert.equal(framed.content[0].text.slice(framedSpans[0].start, framedSpans[0].end), '# 规则\n\n便签版本',
-    '区间按包装后的正文偏移，能准确切出这一节')
-
-  const again = override.rewrite({ kind: 'enter', messages: [] }, { sessionId: 's1', files })
-  assert.equal(again.messages.length, 0, '正文没变就不重复补')
-
-  state.notes['ins:c:/w/agents.md#0:0'].body = '# 规则\n\n第二次改写\n'
-  override.invalidate('s1')
-  const third = override.rewrite({ kind: 'enter', messages: [] }, { sessionId: 's1', files })
-  assert.equal(third.messages.length, 1)
-  assert.match(third.messages[0].content[0].text, /第二次改写/)
-
-  state.notes['ins:c:/w/agents.md#0:0'].body = state.notes['ins:c:/w/agents.md#0:0'].original
-  const restored = override.rewrite({ kind: 'enter', messages: [] }, { sessionId: 's1', files })
-  assert.equal(restored.messages.length, 1)
-  assert.match(restored.messages[0].content[0].text, /withdrawn/)
+  const effective = override.effective(files)
+  // 磁盘是唯一真相：渲染结果必须来自文件，不是库里那张改写过的便签。
+  assert.equal(effective.overridden, false)
+  assert.ok(effective.text.includes('原文'))
+  assert.equal(effective.text.includes('便签版本'), false, '库里的旧改写不再进入请求')
+  // 历史里那条旧消息只被识别成历史，不会再生成新的替代 / 恢复消息。
+  const legacy = { role: 'user', content: [{ type: 'text', text: 'x' }], source: { kind: 'note-instructions', replacement: true } }
+  assert.equal(isLegacyInstructionMessage(legacy), true)
+  assert.equal(isLegacyInstructionMessage({ role: 'user', content: [{ type: 'text', text: 'reassembled from Note-It note cards as a temporary replacement' }] }), true)
+  assert.equal(isLegacyInstructionMessage({ role: 'user', content: [{ type: 'text', text: '普通消息' }] }), false)
 })
 
 test('工作区指令渲染失败带 failed 与原因，调用方不会把它当成空指令', () => {

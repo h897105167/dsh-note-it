@@ -77,18 +77,19 @@ test('runtime context is left to its own source, but the sent memory payload sta
     'issue 载荷在历史来源里叫本轮目标，不叫便签')
 })
 
-test('an unknown source gets a generic name and sorts after the named ones', () => {
 // 改名只改了插件新写下的 source.kind；旧会话日志里仍是 plastic-memory(-instructions)。
-// 面板回看这些会话时，段名和标题必须和今天发出去的一致，不能显示成陌生来源。
+// 面板回看这些会话时，段名要跟着改名走；旧版替代消息的标题要标成历史记录——
+// 插件现在不再注入它，说成「便签临时替代」会让人以为这一轮还会再发一条。
 test('旧来源名在面板里显示成改名后的段', () => {
   const parts = collectParts([
     message(1, 'plastic-memory-instructions', '旧指令替代'),
     message(2, 'plastic-memory', '<memory_payload>…</memory_payload>'),
   ])
   assert.deepEqual(parts.map((part) => part.kind), ['note-instructions', 'note-target'])
-  assert.deepEqual(parts.map((part) => part.title), ['工作区指令（便签临时替代）', '本轮目标'])
+  assert.deepEqual(parts.map((part) => part.title), ['历史记录 · 旧版指令替代（已废弃）', '本轮目标'])
 })
 
+test('an unknown source gets a generic name and sorts after the named ones', () => {
   const parts = collectParts([
     message(1, 'some-plugin', '别的插件说的话'),
     message(2, 'agent-instructions', 'Instructions from: AGENTS.md\n\n用 pnpm。'),

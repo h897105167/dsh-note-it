@@ -2,7 +2,7 @@
 
 # DSH-NOTE-IT
 
-[![Version](https://img.shields.io/badge/version-0.1.0-6ea8ff?style=flat-square)](https://github.com/h897105167/dsh-note-it/releases)
+[![Version](https://img.shields.io/badge/version-0.2.0-6ea8ff?style=flat-square)](https://github.com/h897105167/dsh-note-it/releases)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3ddc84?style=flat-square)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-Web%20UI-a78bfa?style=flat-square)](https://github.com/deepseek-ai)
 [![GitHub stars](https://img.shields.io/github/stars/h897105167/dsh-note-it?style=flat-square&color=8fb4ff)](https://github.com/h897105167/dsh-note-it/stargazers)
@@ -23,7 +23,13 @@
 - **完整的请求报文**：按真实发送顺序拼出 system、tools、历史消息、当前草稿与预计追加，可一键复制，字节数和字符数分开统计。
 - **项目页**：GitHub 目标按工作区保存；项目管理开关、项目 AGENTS.md 与技能覆盖也在这里，项目侧只存一份 `config.json`。
 - **系统页**：系统提示词按段、AGENTS.md 按标题与空行段落拆开、工具声明按工具名拆开；技能开关也收在这里。
-- **只做运行期替换**：不改内核、插件、技能或 profile 文件；卸载或停用即恢复。
+- **编辑直接写回磁盘，且只动你编辑的那一张卡**：AGENTS.md 按空行拆成一张张「段落卡」，面板上改哪张就只改哪张——`# A / First / Second / # B` 里只改 First 时，Second、`# B`、BOM、CRLF、相邻空行全部逐字节保留。新建、改写、改名、换序、删除都真的落到目标文件；写之前校验落点必须在本工作区会读取的候选里（含经严格校验的子目录 AGENTS.md）、拒绝符号链接与越界路径、比对内容版本，外部改过就报 `409` 冲突而不覆盖。版本号是**开始编辑那一刻**记下的，之后自动轮询拿到的新版本不会被拿来当作「编辑前版本」；新建用选中目标的版本。被截断的超大文件（>1 MiB）在面板里标成不可写，按钮与保存都会被拒绝，绝不把后半部分截掉。
+- **开关真的动磁盘，且可逆**：关闭一段会把这段**从文件里移出**并原样暂存（不是塞进 HTML 注释——那样模型照样读得到），重开时按原来的位置放回，文件与关掉之前逐字节相同，重复重开不会插成两份。暂存记录存在插件自己的数据目录，重扫、切预设、重启都不丢。关闭的卡在面板里仍保留，标成「已关闭 · 原文暂存」并可以从开关重新开启，不会被当成彻底缺失；关闭期间文件里没有这一节，所以改写、恢复、改名、换位与删除都会先要求重新开启，避免按移位的段落序号误改相邻段。「恢复原文」会把这张卡改前的正文真的写回磁盘。看面板、切预设、重扫**不会**改动任何文件。
+- **磁盘是唯一真相，历史只读**：插件不再在 `agent/pre-step` 改写宿主注入的 AGENTS.md，也不再补「便签临时替代 / 已撤销」消息——那正是同一份工作区指令在上下文里出现两次的原因。旧会话日志里已经存在的替代消息只作为历史记录展示，不参与「当前生效」判断。
+- **预演对齐宿主契约**：发送前预演按宿主 `agent-loop` 的同一份装配上下文（`agent` / `session` / `scope` / `modelSelection` / `ToolStep`）调用 `systemPrompt.assemble()`，因此 PTC 模式下的 `tools:ptc-only` 与 `tools:sdk` 两段在预演里也有内容。`ToolStep` 从 `@deepseek-ai/dsh-tools/pipeline` 导入（主入口不导出它），拿不到时逐级降级，不写死长度、不伪造声明。工具 schema 优先用装配结果里的 `assembly.tools`——`run_code` 名字不变、只是绑定集合变了的时候，只有那一份能反映变化。
+- **「上次实发」按真实请求边界切**：宿主只在 header 变化或新开 series 时才写 `request/header`，一次会话里常常只有一条，所以不能拿它的 seq 当边界。边界取**最后一条 `assistant/message`**：`user1 → header → assistant1 → user2 → assistant2 → user3` 时，上次实发是 `user1 + assistant1 + user2`，不含 assistant2（它是回复）也不含还没发的 user3；`system/message`、`tool/result`、`developer/message` 都在同一条请求边界内。
+- **展示与实发一致**：系统提示词按宿主 `renderPrompt()` 的规则渲染（过滤 `retire` 段、按 `interpolate` 插值 `{{name}}`、每段 trim 后空行连接），运行时上下文按 `RuntimeContextProjection.project()` 的前言与转义规则渲染；展开某一节的全文时只在被点名的来源里找，实发不会串入更晚的预演。
+- **只动自己的数据目录**：不写内核、插件、技能或 profile 文件；唯一会改的仓库外文件是用户自己在面板里编辑的那份 AGENTS.md。
 
 <img src="docs/how-it-works.png" alt="一轮请求是怎么装出来的" width="100%">
 
@@ -79,7 +85,7 @@ git pull
 
 - **数据目录**：`$DSH_HOME/plastic-memories/` 里有 `memories.json` 时继续用旧目录，不会复制也不会清空。
 - **来源便签**：库里以 `plastic-memories:` / `dsh-notion-it:` 开头的段在加载时迁到 `dsh-note-it:*`，开关、改写和删除标记都跟着走。
-- **旧会话**：会话日志里记下的 `plastic-memory` / `plastic-memory-instructions` 来源名，在面板里显示成改名后的「本轮目标 / 工作区指令（便签临时替代）」；此前写下的指令替代正文也能被认出并正常撤销。
+- **旧会话**：会话日志里记下的 `plastic-memory` / `plastic-memory-instructions` 来源名会显示成改名后的「本轮目标 / 历史记录 · 旧版指令替代（已废弃）」。插件现在不再注入替代消息，所以旧日志里的那些条目只按历史展示，不会再被撤销或续写；当前生效内容永远按磁盘文件算。
 - **需要你动手的两处**：profile 补丁里的注册 id 改成 `dsh-note-it`；旧的 `/plastic-memories/*` 路由不再注册，面板和插件要一起升级。浏览器里旧的 `localStorage` 偏好（高亮缓动等）会回到默认值。
 
 ## 使用
@@ -136,7 +142,7 @@ git pull
 
 - 本轮目标：GitHub 仓库与 issue 勾选，按工作区保存；
 - 项目管理总开关；
-- 项目 AGENTS.md：按标题与空行段落拆成标签，可单独开关、改名、换位、改写；
+- 项目 AGENTS.md：按标题与空行段落拆成标签，可单独开关、改名、换位、改写、删除；关闭的卡会暂存原文，重新开启即放回原位；
 - 项目技能覆盖：只对这个工作区启用 / 禁用技能。
 
 项目目录只保留一份配置：
@@ -150,7 +156,7 @@ git pull
 
 ### 发送前预演
 
-「发送」页不读缓存里的旧结果，而是用宿主自己的 `systemPrompt.assemble({ scope: agent })` 按当前状态重新装一遍，再拆成卡片：
+「发送」页不读缓存里的旧结果，而是用宿主自己的 `systemPrompt.assemble()` 按当前状态重新装一遍，再拆成卡片。预演传的装配上下文与宿主 `agent-loop` 的 pre-step 完全一致——`agent` / `session` / `scope` 三者同时给，再补 `modelSelection`（喂 `{{provider}}` / `{{model}}` 变量）和 `ToolStep`（决定这一步声明了哪些工具）。少了 `ToolStep`，PTC 模式下的 `tools:ptc-only` 与 `tools:sdk` 两段就是空的；拿不到时逐级降级，不写死长度、不伪造声明。
 
 - 系统提示词：每一段一张卡，显示段名、order、字节数、是否 `complete`，点段名展开全文。
 - 工具声明：按工具名逐条列出。
@@ -159,7 +165,9 @@ git pull
 - 技能目录、其它插件注入、本轮目标、运行时上下文：各自成块，能铺开全文。
 - 请求概要：实测与估算分列。
 
-系统提示词卡有「预演 / 上次实发」两个视角。预演失败时如实回退到实发并给出原因，不拿预演冒充已经发出去的内容。
+系统提示词卡有「预演 / 上次实发」两个视角。预演失败时如实回退到实发并给出原因，不拿预演冒充已经发出去的内容。展开某一节全文时只在被点名的来源里找：请求「上次实发」就只读实发快照，不会被一次更晚的预演串进来。
+
+系统提示词的展示按宿主 `renderPrompt()` 的规则算：`retire` 段（旧注册已下线的通知）不进入正文也不计字节；`interpolate: false` 的段保留字面量 `{{name}}`，其余段替换成变量值，缺失的变量原样保留并在面板上标出；每段 `trim()` 后丢弃空串，再用一个空行连接。运行时上下文按宿主 `RuntimeContextProjection.project()` 的前言与 `</system-reminder>` 转义规则渲染。
 
 ### 完整报文
 
@@ -191,6 +199,7 @@ git pull
 - 不上传便签与 issue 内容，不做使用统计，不包含遥测。
 - GitHub 只做只读 GET，不回写、不评论、不关闭 issue；token 只从环境变量读取。
 - 项目文件写入带路径 containment 检查，拒绝符号链接与越界路径。
+- AGENTS.md 写回有同一套边界：落点必须是本工作区会读取的候选文件（`listInstructionFiles()` 的结果，含经严格校验的子目录 AGENTS.md），候选与其父目录都不能是符号链接 / 目录联接，真实父目录必须在项目根之内；写入前比对内容哈希，外部改过就报冲突（`409`）而不是覆盖；面板发来的版本号取自开始编辑那一刻（新建取自选中目标的版本），自动轮询拿到的新版本不会被冒充成编辑前版本；被截断的超大文件（>1 MiB）在面板里是只读，服务端也报 `413` 拒绝写入；先写同目录临时文件再 rename，失败不留半截文件。磁盘上的指令文件由所有预设共享，写回会如实告诉面板这一点。
 - 上游探测会创建一个隔离子会话，向你配置的模型发一条可编辑的探测消息；这是除 GitHub 读取外唯一会出网的路径，结果只存在本地 `probe.json`。
 
 ## 已知限制
@@ -209,7 +218,7 @@ git pull
 
 ```bash
 npm run check   # JS 语法 + 静态不变量
-npm test        # 519 项：单元、路由、GitHub 读取与技能门控回归
+npm test        # 610 项：单元、真实路由、写回磁盘、段落卡外科、开关暂存与重启保持、实发边界、装配契约、GitHub 读取与技能门控回归
 ```
 
 目录：
@@ -221,6 +230,10 @@ npm test        # 519 项：单元、路由、GitHub 读取与技能门控回归
 | `lib/github.mjs` | GitHub issue 只读客户端与目标渲染 |
 | `lib/project.mjs` | 工作区配置：只读写 `.plame/config.json` |
 | `lib/inject.mjs` | 本轮目标载荷与投递账本 |
+| `lib/instruction-edit.mjs` | AGENTS.md 的字节级外科手术：按段落卡定位，只动目标那一张卡，保留 BOM / CRLF / 相邻空行 |
+| `lib/instruction-stash.mjs` | 开关的可逆语义：关闭时按字节偏移精确移出并暂存，重开按原位放回（幂等），状态随 `sources.json` 跨重扫/重启保持 |
+| `lib/instruction-write.mjs` | 写回磁盘的安全边界：候选白名单、拒绝符号链接、外改冲突、原子写 |
+| `lib/instruction-override.mjs` | 工作区指令的只读视图与旧版替代消息识别（不再改写 pre-step） |
 | `lib/` | 存储、装配、报文、来源扫描、上游探测 |
 | `test/` | 单元与路由回归测试 |
 | `docs/` | 配图、GUI 验收手册与宿主接缝兼容性扫描 |

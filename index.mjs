@@ -15,7 +15,7 @@
  * @module dsh-note-it
  */
 
-import { mkdir, open, readFile, readdir, lstat, realpath, stat } from 'node:fs/promises'
+import { mkdir, open, readdir, lstat, realpath, stat } from 'node:fs/promises'
 import { statSync, existsSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
@@ -43,18 +43,19 @@ import { GENERATOR_PRESET, LABELER_PRESET, PROBE_PRESET, createGenerator } from 
 import { compressTurns } from './lib/generate.mjs'
 import { createLabelStore, createLabeler, loadLabelSkill } from './lib/label.mjs'
 import { GATE_PROVIDER, createSkillGate, messageOf, safeService } from './lib/skill-gate.mjs'
-import { createInspector } from './lib/inspect.mjs'
+import { createInspector, renderPromptText, systemFromEvents } from './lib/inspect.mjs'
 import { collectParts, liveCatalog, toolPartFromDefinitions, toolPartOf } from './lib/parts.mjs'
-import { createMachinePrompt, listInstructionFiles } from './lib/machine.mjs'
+import { createMachinePrompt, listInstructionFiles, readInstructionFile } from './lib/machine.mjs'
 import { buildWire, historyOfMessages } from './lib/wire.mjs'
 import { buildHistory } from './lib/history.mjs'
-import { latestRequestInfo } from './lib/request-info.mjs'
+import { latestRequestInfo, liveWindow as liveWindowOf } from './lib/request-info.mjs'
 import { createProbe } from './lib/probe.mjs'
 import {
-  applySourceAssembly, createSourceStore, keepSectionsOf, pathKey, renderSourceInstructions, splitInstructionText,
+  applySourceAssembly, createSourceStore, keepSectionsOf, pathKey, renderSourceInstructions, sectionText, splitInstructionText,
 } from './lib/sources.mjs'
 import { createToolOverride } from './lib/tool-override.mjs'
 import { createInstructionOverride } from './lib/instruction-override.mjs'
+import { anchorOfNote, writeInstructionEdit } from './lib/instruction-write.mjs'
 import { createOwnerScanner, originOf, scanSummaryText } from './lib/owner-scan.mjs'
 
 /** Cordis 插件名，必须与 profile 里的 id 一致。 */
@@ -188,6 +189,23 @@ function optionalHostService(ctx, name) {
 }
 
 /**
+ * 把一段可能很长的指纹原料压成短摘要（FNV-1a 32 位 + 原长度）。
+ *
+ * @param {string} text - 原料。
+ * @returns {string} 摘要。
+ */
+function digestText(text) {
+  // 工具声明（尤其 PTC 的 SDK 绑定）可能有几万字符。缓存键和来源页基线只需要
+  // 「变了没有」，压成一个短摘要即可；长度一起进摘要，避免不同长度的碰撞歧义。
+  let hash = 0x811c9dc5
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return '#' + hash.toString(16) + ':' + text.length
+}
+
+/**
  * 宿主侧会影响“发送”文本的状态：当前 provider/model、Agent 预设、权限模式、
  * 审批策略、计划模式，以及沙盒策略。
  *
@@ -274,10 +292,50 @@ async function hostFingerprint(ctx, agent, sessionId = '') {
       }
     }
   } catch { /* 没有沙盒服务或解析失败时只按其他状态区分 */ }
+  // 工具表也要进指纹：native ⇄ PTC 切换会换掉这一步声明的工具集合，PTC 下
+  // `tools:sdk` 那几万字符的声明整段跟着变。指纹不带它，切完模式后两秒内命中
+  // 旧缓存，面板会显示上一套工具与旧 SDK 声明。
+  //
+  // 只按名字排序是不够的：PTC 下顶层永远只有一个 run_code，用户开关某个工具时
+  // 名字不变、绑定集合变了，SDK 声明整段跟着变，而旧指纹看不出差别。所以再把
+  // PTC 根的 bindings（名字 + 说明 + 参数表）压成摘要一起算进去。
+  let toolTable = ''
+  try {
+    const tools = optionalHostService(ctx, 'tools')
+    if (tools !== undefined && agent !== undefined && agent !== null) {
+      const rows = typeof tools.getAll === 'function' ? tools.getAll(agent) : null
+      const names = Array.isArray(rows)
+        ? rows
+          .map((row) => (row !== null && typeof row === 'object' && typeof row.name === 'string' ? row.name : ''))
+          .filter((name) => name !== '')
+          .sort()
+        : []
+      let bindings = ''
+      try {
+        const root = typeof tools.selectRoot === 'function' ? tools.selectRoot(agent) : undefined
+        if (root !== undefined && root !== null && typeof root.bindings === 'function') {
+          const list = root.bindings(agent)
+          if (Array.isArray(list)) {
+            bindings = list
+              .map((entry) => {
+                const name = String(entry?.name ?? '')
+                const description = String(entry?.description ?? '')
+                let parameters = ''
+                try { parameters = JSON.stringify(entry?.parameters ?? {}) } catch { parameters = '' }
+                return name + '\u0000' + description + '\u0000' + parameters
+              })
+              .sort()
+              .join('\n')
+          }
+        }
+      } catch { /* 没有 PTC 根或绑定读取失败时退回名字表 */ }
+      toolTable = names.join(',') + (bindings === '' ? '' : '|' + digestText(bindings))
+    }
+  } catch { /* 没有工具表时按空表参与指纹 */ }
   return [
     agent === undefined || agent === null ? 'pending' : 'ready',
     model.provider ?? '', model.model ?? '', model.reasoningEffort ?? '',
-    agentPreset, permission, approval, plan, sandbox,
+    agentPreset, permission, approval, plan, sandbox, toolTable,
   ].join('|')
 }
 
@@ -288,6 +346,12 @@ async function hostFingerprint(ctx, agent, sessionId = '') {
  * @returns {{status:number, code:string, message:string, current?:unknown}} 响应描述。
  */
 function classifyError(error) {
+  // 写回磁盘的错误自带 HTTP 状态：冲突 409、越界 / 符号链接 403、超大 413。
+  // 不认这些标记就会把「文件被外部改过」报成 500，面板只能显示一句内部错误。
+  if (error !== null && typeof error === 'object' && typeof error.status === 'number'
+    && typeof error.code === 'string' && error.code !== '') {
+    return { status: error.status, code: error.code, message: error.message }
+  }
   if (error instanceof ConflictError) {
     return { status: 409, code: 'conflict', message: error.message, current: error.current }
   }
@@ -533,12 +597,16 @@ async function withProjectAgents(workspaceRoot, listing) {
       }
       const rel = relative(workspaceRoot, full).replaceAll('\\', '/')
       if (seen.has(pathKey(full))) continue
-      let text = ''
+      // 走和宿主同一个读取器：版本号（内容 sha1）必须和
+      // listInstructionFiles 给出的候选同源，否则补扫出来的行会没有
+      // fileRevision，写回时被当成外部修改或不在候选里。
+      let file
       try {
-        text = (await readFile(full)).toString('utf8')
+        file = await readInstructionFile(full)
       } catch {
         continue
       }
+      if (file.exists !== true) continue
       seen.add(pathKey(full))
       files.push({
         id: 'project:' + rel,
@@ -548,10 +616,13 @@ async function withProjectAgents(workspaceRoot, listing) {
         scope: 'project',
         depth: depth + 1,
         exists: true,
-        bytes: info.size,
-        chars: text.length,
+        bytes: file.bytes,
+        chars: file.chars,
         canCreate: false,
-        text,
+        text: file.text,
+        revision: file.revision,
+        mtime: file.mtime,
+        truncated: file.truncated,
       })
     }
   }
@@ -1590,15 +1661,12 @@ export async function apply(ctx, raw = {}) {
         const decision = await next()
         if (decision === null || decision === undefined || decision.kind !== 'enter') return decision
 
-        // 工作区指令先替：这一步宿主可能刚注入 AGENTS.md，替换必须发生在
-        // 它后面；即使下面没有目标要注入，这一步的替换也要保留。
+        // 工作区指令不再在这里改写。宿主的 dsh-agent-instructions 已经提供了
+        // 基线消息；插件过去会在同一条消息里换成「按便签重装」的版本、并在没有
+        // 新指令时补一条 note-instructions 替代消息，结果是同一份内容在上下文里
+        // 出现两次，而且改动只活在内存里、卸载即消失。现在磁盘是唯一真相：
+        // 面板编辑直接写回 AGENTS.md，pre-step 只负责本轮目标载荷。
         let handled = decision
-        try {
-          const listing = await listInstructionFiles(workspaceRoot)
-          handled = sourceInstructions.rewrite(handled, { sessionId, files: listing.files, modeId: resolved?.mode?.id ?? '' })
-        } catch (error) {
-          log('工作区指令便签替代跳过：' + messageOf(error))
-        }
 
         try {
           const { state, mode } = resolved ?? await modeFor(workspaceRoot)
@@ -2766,9 +2834,14 @@ function exposeService(ctx, api) {
     // 归并会保留首次 seq 却用后续事件覆盖正文，先归并再按 seq 过滤仍会把
     // 下一轮的新输入/新记忆混进上一轮。
     const cutSeq = Number(options.cutSeq) || 0
-    const liveParts = cutSeq > 0
-      ? collectParts(events.filter((event) => (Number(event?.seq) || 0) <= cutSeq))
-      : parts
+    // 调用方已经把 liveWindow 裁好的那一段传进来时，直接用它归并：历史、工具、
+    // 参数、片段必须是同一个窗口，任何一处再按别的 seq 过滤都会拼出两次请求。
+    const liveEvents = Array.isArray(options.liveEvents) ? options.liveEvents : null
+    const liveParts = liveEvents !== null
+      ? collectParts(liveEvents)
+      : cutSeq > 0
+        ? collectParts(events.filter((event) => (Number(event?.seq) || 0) < cutSeq))
+        : parts
     // 技能目录按当前开关重算。宿主只在 `agent/pre-step` 里重发目录，拨一个开关不会
     // 触发一次步骤——若只显示日志里的那一份，开与关看起来都没反应。这里用宿主的
     // 技能快照（已经过本插件的门控合并）现算一份「下一次请求会发的内容」。
@@ -2897,6 +2970,109 @@ function exposeService(ctx, api) {
   }
 
   /**
+   * 预演用的装配上下文：对齐宿主 `agent-loop` 的 pre-step 契约。
+   *
+   * 宿主的真实装配是
+   * `systemPrompt.assemble({ ...assembleContextFor(agent, signal), modelSelection, toolStep })`：
+   *
+   * - `assembleContextFor` 同时给 `agent` / `session` / `scope`，agent 作用域的段和
+   *   工具 provider 才参与装配；
+   * - `modelSelection` 喂 `{{provider}}` / `{{model}}` 这类提示词变量；
+   * - `toolStep` 决定这一步声明了哪些工具——PTC 的 `tools:sdk` / `tools:ptc-only`
+   *   两段只在 `registry.declaredBy(toolStep)` 为真时渲染，缺了它这两段就是空的。
+   *
+   * 少任何一项，预演出来的系统提示词都会比真实请求短一截，而面板会把它当成
+   * 「按现在发送会发的东西」。这里按宿主契约补齐，并且对老版本逐项降级：
+   * 拿不到 toolStep 就退化成「当前工具表」，仍然不写死长度、不伪造声明。
+   *
+   * @param {object} agent - 会话 agent。
+   * @param {object} [extra] - 额外的装配字段（预演标记等）。
+   * @returns {object} 装配上下文。
+   */
+  const assembleContextForAgent = (agent, extra = {}) => {
+    const context = { agent, session: agent?.session, scope: agent, ...extra }
+    // modelSelection：宿主 AgentModel 的 current() 就是这一步的捕获值。
+    try {
+      const selection = typeof agent?.model?.current === 'function' ? agent.model.current() : undefined
+      if (selection !== undefined && selection !== null) context.modelSelection = selection
+    } catch { /* 老版本没有 AgentModel，省略该字段 */ }
+    return context
+  }
+
+  /**
+   * 为预演捕获一个 `ToolStep`。
+   *
+   * 宿主在 pre-step 里用 `ToolStep.capture(ctx.tools, agent)` 拍下这一步声明的
+   * 工具表，再把它交给 `assemble()`。预演要复现同一份，只能走同一个入口。
+   * `ToolStep` 是运行期值（`@deepseek-ai/dsh-tools` 的具名导出），但插件不能假设
+   * 这个包一定可解析——拿不到就返回 undefined，让装配退回「当前工具表」，
+   * 绝不自造一个假 step。
+   *
+   * @param {object} agent - 会话 agent。
+   * @returns {Promise<object|undefined>} ToolStep 或 undefined。
+   */
+  const captureToolStep = async (agent) => {
+    const tools = safeService(ctx, 'tools')
+    if (tools === undefined || tools === null) return undefined
+    // ToolStep 只在子路径里导出：`@deepseek-ai/dsh-tools` 的主入口**没有**它，
+    // 写成主入口会静默走到下面的等价实现。本机实测（dsh 0.2.x）：
+    //   import('@deepseek-ai/dsh-tools').ToolStep            → undefined
+    //   import('@deepseek-ai/dsh-tools/pipeline').ToolStep   → class，有 capture
+    // 所以先试 pipeline，再退回主入口（将来宿主把它提到主入口时仍然命中）。
+    for (const specifier of ['@deepseek-ai/dsh-tools/pipeline', '@deepseek-ai/dsh-tools']) {
+      try {
+        const mod = await import(specifier)
+        if (typeof mod?.ToolStep?.capture === 'function') return mod.ToolStep.capture(tools, agent)
+      } catch { /* 这个子路径不存在：试下一个 */ }
+    }
+    // 等价实现：ToolStep 的公开契约只有 `declarations` 与 `declares()`，两者都
+    // 建立在「这一步的工具表」上。这里用同一份工具表构造一个只读视图，字段与
+    // 语义都来自宿主当前返回的 entries，不生成任何声明文本。
+    try {
+      const rows = typeof tools.getAll === 'function' ? tools.getAll(agent) : null
+      if (!Array.isArray(rows)) return undefined
+      const declarations = rows.filter((row) => row !== null && typeof row === 'object' && typeof row.name === 'string')
+      const byName = new Map(declarations.map((row) => [row.name, row]))
+      return {
+        agent,
+        declarations,
+        declares: (definition) => definition !== undefined && byName.get(definition?.name) === definition,
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * 按宿主契约装配一次，并对老版本逐项降级。
+   *
+   * @param {object} systemPrompt - 宿主的 systemPrompt 服务。
+   * @param {object} agent - 会话 agent。
+   * @param {object} previewToken - 预演标记对象。
+   * @returns {Promise<object>} 装配结果。
+   */
+  const assembleForPreview = async (systemPrompt, agent, previewToken) => {
+    const toolStep = await captureToolStep(agent)
+    const full = { ...assembleContextForAgent(agent, { noteItPreview: previewToken }), ...toolStep === undefined ? {} : { toolStep } }
+    try {
+      return await systemPrompt.assemble(full)
+    } catch (error) {
+      // 老版本的 assemble 不认 toolStep / modelSelection，或只认 scope：逐级退到
+      // 更小的调用形态，而不是把整次预演判成失败。
+      const attempts = [
+        { ...assembleContextForAgent(agent, { noteItPreview: previewToken }) },
+        { scope: agent, noteItPreview: previewToken },
+      ]
+      for (const context of attempts) {
+        try {
+          return await systemPrompt.assemble(context)
+        } catch { /* 试下一种形态 */ }
+      }
+      throw error
+    }
+  }
+
+  /**
    * 按当前状态预演一次系统提示词装配。
    *
    * 用宿主自己的 `systemPrompt.assemble({ scope: agent })`，与真实请求走同一条
@@ -2948,18 +3124,7 @@ function exposeService(ctx, api) {
       // 用对象而不是 true：瀑布收到这个 token 后把本次 assembly 改写前的原始段
       // 写回 token.base，预演返回时直接拿它缓存，避免并发时读到别人的基线。
       const previewToken = { preview: true, base: null }
-      let presentation
-      try {
-        presentation = await systemPrompt.assemble({
-          agent,
-          session: agent.session,
-          scope: agent,
-          noteItPreview: previewToken,
-        })
-      } catch {
-        // 有些版本只认 scope，不认 agent/session；退回最小调用形态，仍然带 scope。
-        presentation = await systemPrompt.assemble({ scope: agent, noteItPreview: previewToken })
-      }
+      const presentation = await assembleForPreview(systemPrompt, agent, previewToken)
       const full = inspector.preview(presentation, id)
       const result = full === null
         ? { ok: false, reason: '宿主返回的装配结果里没有 sections/contexts。' }
@@ -3100,6 +3265,9 @@ function exposeService(ctx, api) {
             wholeSection: part.wholeSection === true,
             heading: part.heading === true,
             split: true,
+            // 这张便签对应的磁盘版本。面板写回时拿它做乐观并发检查：文件被外部
+            // 改过就先报冲突让人刷新，绝不拿旧正文覆盖别人的改动。
+            fileRevision: String(file.revision ?? ''),
           },
         })
       }
@@ -3147,12 +3315,146 @@ function exposeService(ctx, api) {
   }
 
   /**
+   * 一次「面板编辑 → 写回磁盘」的完整流程。
+   *
+   * 顺序固定：解析工作区与候选 → 定位目标便签 → 校验落点 → 写文件 → 让下一次
+   * 扫描按新磁盘重建便签 → 返回写回结果给面板。
+   *
+   * 为什么先写文件再重扫：便签是磁盘的投影。先改库再写文件，一旦写文件失败，
+   * 库里就留下一条和磁盘不一致的记录；反过来则最坏只是「文件改了、库还没刷新」，
+   * 下一次扫描会自动纠正。
+   *
+   * 多预设共享：来源库是全局的，同一份 AGENTS.md 所有预设都看得到。写回改的是
+   * 文件本身，所以影响所有预设——返回值里带 `shared: true` 让面板如实提示。
+   *
+   * @param {object} input
+   * @param {string} input.session - 会话。
+   * @param {object} input.agent - agent。
+   * @param {object} input.body - 请求体。
+   * @param {string} input.modeId - 当前预设。
+   * @param {string} input.action - create / replace / remove / retitle / reorder。
+   * @param {string} [input.key] - 目标便签键。
+   * @param {string} [input.title] - 新标题。
+   * @returns {Promise<object>} { path, action, changed, before, after, bytes, shared }。
+   */
+  /**
+   * 找出刚新建的那张卡的键。
+   *
+   * 新建写盘之后会重扫，卡片键是扫描生成的（路径 + 节序号 + slug），服务端并不知道。
+   * 这里按「同一文件 + 标题匹配 + 正文匹配」在最新列表里找回来，供 markOwned 用。
+   *
+   * @param {object} body - 请求体。
+   * @param {object|null} written - 写回结果。
+   * @returns {string} 便签键；找不到为空串。
+   */
+  const newestCardKey = (body, written) => {
+    const wanted = String(body.title ?? '').trim()
+    const writtenPath = String(written?.path ?? body.path ?? '')
+    if (writtenPath === '') return ''
+    const notes = Object.values(sources.state().notes)
+      .filter((note) => note?.type === 'instructions' && note.deleted !== true
+        && pathKey(note.meta?.path) === pathKey(writtenPath))
+    if (notes.length === 0) return ''
+    // 优先标题完全一致的最新一张；标题为空时退回正文包含我们刚写的内容。
+    const byTitle = wanted === ''
+      ? []
+      : notes.filter((note) => String(note.title ?? '').trim() === wanted)
+    const pool = byTitle.length > 0 ? byTitle : notes
+    pool.sort((left, right) => (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0))
+    return String(pool[0]?.key ?? '')
+  }
+
+  const writeInstructionSection = async ({ session, agent, body, modeId, action, key = '', title = '', byIndex = false, resetBase = '' }) => {
+    const workspaceRoot = await resolveWorkspace(session, agent)
+    const listing = await withProjectAgents(workspaceRoot, await listInstructionFiles(workspaceRoot))
+    const candidates = Array.isArray(listing?.files) ? listing.files : []
+    // 目标文件：优先按便签记的路径，其次按请求体里的 path / fileId。
+    const note = key !== '' ? sources.state().notes[key] : undefined
+    const wanted = String(note?.meta?.path ?? body.path ?? '')
+    const fileId = String(body.fileId ?? '')
+    const byId = fileId !== '' ? candidates.find((entry) => entry.id === fileId) ?? null : null
+    const file = wanted !== '' ? candidates.find((entry) => pathKey(entry.path) === pathKey(wanted)) ?? null : byId
+    if (file === null) {
+      throw Object.assign(new Error('找不到目标 AGENTS.md；先在项目里创建文件或重新扫描来源'), { status: 404 })
+    }
+    if (byId !== null && wanted !== '' && pathKey(byId.path) !== pathKey(wanted)) {
+      throw new Error('fileId 与便签记录的路径指向了不同的 AGENTS.md')
+    }
+    // 换位要给出「同一份文件里全部小节」的期望顺序：只给被拖动的那两张是不够的，
+    // 部分重排会让其余小节的位置变得不可预测。
+    let order = []
+    if (action === 'reorder') {
+      const targetKey = String(body.targetKey ?? '')
+      const side = body.side === 'after' ? 'after' : 'before'
+      const siblings = Object.values(sources.state().notes)
+        .filter((entry) => entry?.type === 'instructions' && entry.deleted !== true
+          && pathKey(entry.meta?.path) === pathKey(file.path))
+        .sort((left, right) => (Number(left.meta?.tagOrder ?? left.meta?.index ?? 0)) - (Number(right.meta?.tagOrder ?? right.meta?.index ?? 0)))
+      const from = siblings.findIndex((entry) => entry.key === key)
+      const to = siblings.findIndex((entry) => entry.key === targetKey)
+      if (from < 0 || to < 0) throw new Error('换位需要两张属于同一份 AGENTS.md 的便签')
+      const moved = siblings.slice()
+      const [picked] = moved.splice(from, 1)
+      let at = moved.findIndex((entry) => entry.key === targetKey)
+      if (at < 0) at = moved.length
+      if (side === 'after') at += 1
+      moved.splice(at, 0, picked)
+      order = moved.map((entry) => anchorOfNote(entry))
+    }
+    // 新建时 title 与 body 是两件事：title 是小节标题，body 是正文。面板把它们
+    // 分开填，所以这里自己拼出「## title + 空行 + 正文」。如果 body 本身已经以
+    // 标题行开头，就用 body（老客户端把标题写进了正文，不能重复加一个）。
+    let payload = String(body.body ?? '')
+    if (action === 'create') {
+      const wanted = String(title ?? '').trim()
+      const hasHeading = /^[ \t]*#{1,6}[ \t]/.test(payload)
+      if (wanted !== '' && !hasHeading) {
+        payload = '## ' + wanted + '\n\n' + payload
+      }
+    }
+    const result = await writeInstructionEdit({
+      workspace: workspaceRoot,
+      path: file.path,
+      candidates,
+      projectRoot: listing.projectRoot,
+      action,
+      // 重置要用「按第几张卡」定位：原文已经不在文件里了，按内容找不到。
+      note: byIndex === true && note !== undefined ? { ...note, meta: { ...(note.meta ?? {}), byIndex: true } } : note,
+      body: payload,
+      title: String(title ?? ''),
+      order,
+      at: body.at === undefined ? 'end' : body.at,
+      // 版本号：请求体优先（面板读到的版本），否则用这次列目录时**刚读出来的**
+      // 文件版本。不能用便签里记的旧 fileRevision：那是上一次扫描的快照，服务端
+      // 自己的写回会因此撞上「外部修改」的假冲突。
+      expectedRevision: body.expectedRevision ?? file.revision,
+    })
+    // 写成功就立刻重扫：库里的便签要跟着磁盘的新节序号 / 新标题走，否则下一次
+    // 装配会按旧 index 找节，改名与换位看起来像没生效。
+    // 重置成功后，把这张卡的基线改成刚写回去的正文：再点一次就是无操作。
+    if (resetBase !== '' && note !== undefined && result.changed === true) {
+      try { await sources.seedBaseOriginal(key, resetBase) } catch (error) { log('更新改前原文失败：' + messageOf(error)) }
+    }
+    if (result.changed === true) {
+      await scanSourceNotes({ session, agent, force: true })
+      try { await refreshToolAgents([...agentById.values()]) } catch (error) { log('工具覆盖刷新失败：' + messageOf(error)) }
+    }
+    return {
+      ...result,
+      shared: true,
+      // 关闭时带出暂存内容，调用方要把它存进库里；重开时它会被清空。
+      ...Array.isArray(result?.stash) ? { stash: result.stash } : {},
+      file: { path: file.path, display: file.display, scope: file.scope },
+    }
+  }
+
+  /**
    * 面板的「来源」页数据。
    *
-   * @param {object} input - { session, agent, force }。
+   * @param {object} input - { session, agent, force, written }。
    * @returns {Promise<object>} 列表与统计。
    */
-  const viewSources = async ({ session = '', agent = undefined, force = false } = {}) => {
+  const viewSources = async ({ session = '', agent = undefined, force = false, written = null } = {}) => {
     const sessionId = String(session ?? '')
     const resolvedAgent = agent ?? (sessionId !== '' ? agentFor(sessionId) : undefined)
     let workspaceRoot = ''
@@ -3205,10 +3507,30 @@ function exposeService(ctx, api) {
     const notes = listed.notes.map((note) => {
       if (note.type !== 'instructions') return note
       const file = listingFiles.get(pathKey(note.path))
+      // 同标题改写后，重扫会把 original 对齐成改写后的磁盘正文，行级 edited
+      // 就掉回 false（实测症状：恢复原文按钮消失）。「改前基线」baseOriginal
+      // 不会被重扫覆盖，用它和当前正文比才是用户看到的「是否改过」；重置时
+      // 基线会被 seedBaseOriginal 换成刚写回去的正文，因此恢复后自然回到 false。
+      const baseOriginal = String(note.baseOriginal ?? '')
+      const edited = note.edited === true
+        || (baseOriginal !== '' && sectionText(baseOriginal) !== sectionText(String(note.body ?? '')))
       return {
         ...note,
+        edited,
         depth: file === undefined ? 0 : Number(file.depth) || 0,
         inInstructionChain: injectedPaths.has(pathKey(note.path)),
+        // 面板每一次编辑都要带上这个版本号：服务端写回前比对，外部改过就报冲突。
+        // 能读到磁盘时用磁盘的当前版本，保证「列表给的版本」与「写回时比对的
+        // 版本」同源；读不到时才退回列表行自带的 fileRevision（来自 meta）。
+        fileRevision: file === undefined ? String(note.fileRevision ?? '') : String(file.revision ?? ''),
+        filePath: file === undefined ? String(note.path ?? '') : file.path,
+        // 被截断的文件不能写（写回会把后半部分截掉），面板据此禁用编辑。
+        writable: file !== undefined && file.truncated !== true,
+        // 关闭状态与暂存必须直接读列表行：行里没有 meta，读 note.meta 永远是
+        // undefined —— 这正是「关闭后仍显示 enabled:true / stashed:false」的原因。
+        disabled: note.enabled === false,
+        stashed: note.stashed === true,
+        canRestore: note.canRestore === true,
       }
     })
     const owners = ownerScanner.cached()
@@ -3238,6 +3560,9 @@ function exposeService(ctx, api) {
         chars: Number(file.chars) || 0,
         canCreate: file.canCreate === true,
         truncated: file.truncated === true,
+        // 面板编辑必须带上这个版本号：写回前比对，外部改过就报冲突而不是覆盖。
+        fileRevision: String(file.revision ?? ''),
+        mtime: Number(file.mtime) || 0,
       })),
       instructionRoot: listing === null ? null : {
         projectRoot: listing.projectRoot,
@@ -3263,6 +3588,12 @@ function exposeService(ctx, api) {
         tools: tools !== null,
         instructions: listing !== null,
       },
+      // 写回结果：面板据此提示「已写回磁盘」，并说明它影响所有预设。
+      written: written ?? null,
+      // 磁盘多预设共享：同一份 AGENTS.md 是全局的，改动对所有预设生效。
+      sharedNote: '工作区指令以磁盘文件为准；同一份文件被所有预设共享，改动对所有预设生效。',
+      // 磁盘多预设共享：同一份 AGENTS.md 是全局的，改动对所有预设生效。
+      sharedFiles: listing === null ? [] : [...new Set(listing.files.map((file) => pathKey(file.path)))].length,
     }
   }
 
@@ -3291,7 +3622,15 @@ function exposeService(ctx, api) {
         if (toolRefreshTimer !== null) clearTimeout(toolRefreshTimer)
         toolRefreshTimer = setTimeout(() => {
           toolRefreshTimer = null
-          void refreshToolAgents([...agentById.values()]).catch((error) => log('工具覆盖刷新失败：' + messageOf(error)))
+          // run_code 名字不变、绑定集合变了时，刷新覆盖层只是第一步：预演缓存和
+          // 来源页基线还是按旧 SDK 声明算出来的。刷新完就作废它们，下一次请求
+          // 重新装配；只刷新工具覆盖会让面板继续显示上一套绑定。
+          void refreshToolAgents([...agentById.values()])
+            .catch((error) => log('工具覆盖刷新失败：' + messageOf(error)))
+            .then(() => {
+              previewCache.clear()
+              previewHostSeen.clear()
+            })
         }, 80)
       })
       return () => {
@@ -3333,46 +3672,38 @@ function exposeService(ctx, api) {
       if (type !== 'instructions') {
         throw new Error('系统提示词与工具声明已改为只读；只能启用或禁用，不能再新建')
       }
-      let file = null
-      if (type === 'instructions') {
-        const workspaceRoot = await resolveWorkspace(session, agent)
-        const listing = await withProjectAgents(workspaceRoot, await listInstructionFiles(workspaceRoot))
-        const fileId = String(body.fileId ?? '')
-        const path = String(body.path ?? '')
-        const byId = fileId !== '' ? listing.files.find((entry) => entry.id === fileId) ?? null : null
-        const byPath = path !== '' ? listing.files.find((entry) => pathKey(entry.path) === pathKey(path)) ?? null : null
-        if (byId !== null && byPath !== null && pathKey(byId.path) !== pathKey(byPath.path)) {
-          throw new Error('fileId 与 path 指向了不同的 AGENTS.md')
-        }
-        file = byId ?? byPath
-        if (file === null) throw new Error('找不到目标 AGENTS.md，先在项目里创建或重新扫描')
-      }
-      await sources.create({
-        type,
-        title: body.title,
-        body: body.body,
-        modeId,
-        path: file?.path ?? '',
-        display: file?.display ?? '',
-        scope: file?.scope ?? '',
-        toolName: body.toolName,
+      // 新建就是往目标 AGENTS.md 里真的追加一节：磁盘是唯一真相，不存在
+      // 「只活在插件库里、磁盘上看不见」的指令块。
+      const written = await writeInstructionSection({
+        session, agent, body, modeId, action: 'create', title: String(body.title ?? ''),
       })
-      sourceInstructions.invalidate()
-      return viewSources({ session, agent, force: false })
+      // 新建的卡要能被再删掉：重扫之后它是原生卡，标成 owned 才能拿到删除能力。
+      try {
+        const createdKey = newestCardKey(body, written)
+        if (createdKey !== '') await sources.markOwned(createdKey)
+      } catch (error) {
+        log('标记新建指令卡失败：' + messageOf(error))
+      }
+      return viewSources({ session, agent, force: true, written })
     }
     if (action === 'move') {
       await sources.moveManual(String(body.key ?? ''), String(body.targetKey ?? ''), body.side === 'after' ? 'after' : 'before')
       return viewSources({ session, agent, force: false })
     }
     if (action === 'rename-instruction') {
-      await sources.renameInstruction(String(body.key ?? ''), body.label)
-      sourceInstructions.invalidate()
-      return viewSources({ session, agent, force: false })
+      // 改名 = 改磁盘上那一节的标题行。只改标题，正文与相邻字节不动。
+      const written = await writeInstructionSection({
+        session, agent, body, modeId, action: 'retitle', key: String(body.key ?? ''), title: body.label,
+      })
+      return viewSources({ session, agent, force: true, written })
     }
     if (action === 'move-instruction') {
-      await sources.moveInstruction(String(body.key ?? ''), String(body.targetKey ?? ''), body.side === 'after' ? 'after' : 'before')
-      sourceInstructions.invalidate()
-      return viewSources({ session, agent, force: false })
+      // 换位 = 真的重排磁盘小节。只接受「同一份文件内、覆盖全部小节」的排列，
+      // 其余情况由 instruction-edit 原样返回 changed:false，不做部分重排。
+      const written = await writeInstructionSection({
+        session, agent, body, modeId, action: 'reorder', key: String(body.key ?? ''),
+      })
+      return viewSources({ session, agent, force: true, written })
     }
     if (key === '') throw new Error('缺少来源便签 key')
     const existing = sources.state().notes[key]
@@ -3395,6 +3726,67 @@ function exposeService(ctx, api) {
     if ((action === 'delete' || action === 'restore') && disableOnly && existing.meta?.manual !== true) {
       throw new Error('系统提示词与工具声明不能从库里删除；只能禁用')
     }
+    // 工作区指令的改写 / 删除 / 恢复一律落到磁盘：库里只记「这一节叫什么、开没开」，
+    // 正文由文件决定。写回失败就整条失败，绝不留下「面板说已保存、磁盘没变」。
+    if (existing?.type === 'instructions' && action === 'update') {
+      const written = await writeInstructionSection({ session, agent, body, modeId, action: 'replace', key })
+      return viewSources({ session, agent, force: true, written })
+    }
+    if (existing?.type === 'instructions' && action === 'delete') {
+      const written = await writeInstructionSection({ session, agent, body, modeId, action: 'remove', key })
+      return viewSources({ session, agent, force: true, written })
+    }
+    if (existing?.type === 'instructions' && action === 'reset') {
+      // 重置 = 恢复这张卡**改前**的原文，并真的写回磁盘。
+      // 用 baseOriginal（第一次扫描到的正文），不是 original：后者已经被重扫
+      // 覆盖成改写后的磁盘正文，拿它重置等于没改（实测 changed:false）。
+      const original = String(existing.baseOriginal ?? existing.meta?.baseOriginal ?? existing.original ?? '')
+      if (original.trim() === '') {
+        throw new Error('这张便签没有记录改前原文（它是新建的）；要撤销请用「删除本节」')
+      }
+      // 卡还处于关闭状态时，正文不在文件里：先把暂存的原文放回去（等于重开），
+      // 再按基线替换。否则「重置」会拿一张不在文件里的卡的序号去写，落到别的卡上。
+      if (Array.isArray(existing.meta?.stash) && existing.meta.stash.length > 0) {
+        const restored = await writeInstructionSection({
+          session, agent, body, modeId, action: 'enable', key, byIndex: true,
+        })
+        if (restored?.changed === true) {
+          await sources.setInstructionState(key, { enabled: true, stash: [], modeId: modeIdFor(session) || '' })
+        }
+      }
+      // 改写之后原文已经不在文件里了，只能按「第几张卡」把它找回来：
+      // 否则重置永远匹配不到目标，用户点了没反应。
+      const written = await writeInstructionSection({
+        session,
+        agent,
+        body: { ...body, body: original },
+        modeId,
+        action: 'replace',
+        key,
+        byIndex: true,
+        // 重置之后这张卡的「改前原文」就是刚写回去的这一份：再点一次应当是无
+        // 操作，而不是拿旧 baseline 覆盖用户之后的手工修改。
+        resetBase: original,
+      })
+      return viewSources({ session, agent, force: true, written })
+    }
+    if (existing?.type === 'instructions' && action === 'toggle') {
+      // 开关必须真的影响磁盘：关闭把这段从文件里移出并暂存原样字节，重开按原位
+      // 放回。只改库里的布尔值等于骗人——模型照旧读得到那段正文。
+      const enabled = body.enabled === true
+      const written = await writeInstructionSection({
+        session, agent, body, modeId, action: enabled ? 'enable' : 'disable', key,
+      })
+      // 开关状态记在库里（暂存内容也记在这里，重扫 / 重启都不丢）。
+      const stash = Array.isArray(written?.stash) ? written.stash : undefined
+      note = await sources.setInstructionState(key, {
+        enabled,
+        // 开关按预设走：不传 modeId 会落到全局 switch，被 enabledByMode 覆盖。
+        modeId: modeIdFor(session) || '',
+        ...stash === undefined ? {} : { stash },
+      })
+      return viewSources({ session, agent, force: true, written: { ...written, enabled } })
+    }
     if (action === 'update') note = await sources.update(key, { body: body.body, enabled: body.enabled }, modeId)
     else if (action === 'toggle') note = await sources.toggle(key, body.enabled === true, modeId)
     else if (action === 'reset') note = await sources.reset(key, modeId)
@@ -3403,9 +3795,28 @@ function exposeService(ctx, api) {
     else throw new Error('未知的来源便签操作：' + action)
 
     await refreshToolAgents([...agentById.values()])
-    sourceInstructions.invalidate()
     return viewSources({ session, agent, force: false })
   })
+
+  /**
+   * 装配结果里的工具声明 → 工具卡。
+   *
+   * `assembly.tools` 是这一轮真正要带上的那份（PTC 下是 run_code 的派生声明，
+   * native 下是各工具本体）。它可能与实时工具表不同，尤其是 run_code 名字不变、
+   * 绑定集合变了的时候。明确空数组要保留为「0 个工具」，与「装配没给 tools」
+   * （null）区分开：前者是一份真实声明，后者只能退回实时表。
+   *
+   * @param {object[]|null|undefined} definitions - 装配结果里的 tools。
+   * @param {object} [options] - 透传给 {@link toolPartFromDefinitions}。
+   * @returns {object|null} 工具卡；没有 tools 时为 null。
+   */
+  const toolPartOfAssembly = (definitions, options = {}) => {
+    if (!Array.isArray(definitions)) return null
+    if (definitions.length === 0) {
+      return { count: 0, chars: 0, bytes: 0, schemaBytes: 0, text: '', entries: [], preview: '', json: '[]' }
+    }
+    return toolPartFromDefinitions(definitions, options)
+  }
 
   /**
    * 系统提示词透视：预演 + 最近一次实发。
@@ -3438,8 +3849,22 @@ function exposeService(ctx, api) {
     } catch (error) {
       log('发送页读取会话事件失败：' + messageOf(error))
     }
-    const liveRequestInfo = live === null ? null : latestRequestInfo(sessionEvents, {}, { strict: true })
-    const elsewhere = await elsewhereOf(session, { events: sessionEvents, cutSeq: liveRequestInfo?.seq })
+    // 「上次实发」的边界不是 request/header 的 seq：宿主只在 header 变化或新开
+    // series 时才写它，一次会话里常常只有一条。真正收尾每次请求的是最后一条
+    // assistant/message——用它当边界，才能把「上一次发出去的 user2 + assistant1」
+    // 和「还没发的 user3」分开。
+    // 历史、工具、参数、片段统一从这一个 liveWindow 取；request/header 只在
+    // 变化时写一条，不能拿它的 seq 当边界，否则同一 header 下的后续轮会被丢掉。
+    const liveWindow = liveWindowOf(sessionEvents, { fallbackHeader: true })
+    const liveRequestInfo = live === null
+      ? null
+      : latestRequestInfo(liveWindow.events, {}, { strict: true, closing: liveWindow.closing })
+    const elsewhere = await elsewhereOf(session, {
+      events: sessionEvents,
+      liveEvents: liveWindow.events,
+      cutSeq: liveWindow.boundary.seq,
+      liveBoundary: liveWindow.boundary,
+    })
     let instructions = null
     let instructionError = ''
     const sentInstructions = elsewhere.parts
@@ -3474,8 +3899,13 @@ function exposeService(ctx, api) {
             projectRoot: listing.projectRoot,
             workspace: listing.workspace,
             bytes: effective.bytes,
-            source: effective.overridden ? 'notes' : 'disk',
-            overridden: effective.overridden,
+            // 只有一种来源：磁盘。库里的便签不再改写正文，所以不再有 'notes'。
+            source: 'disk',
+            overridden: false,
+            // 历史里那些旧版替代消息只是记录：面板要能解释「为什么日志里有两条
+            // 工作区指令」，而不是让用户以为这一轮还会再发一条。
+            legacyHistory: sentInstructions !== undefined
+              && (sentInstructions.kind === 'note-instructions'),
           }
         }
       } catch (error) {
@@ -3491,6 +3921,8 @@ function exposeService(ctx, api) {
         bytes: sentInstructions.bytes,
         source: 'history',
         overridden: false,
+        // 历史兜底：这条是上一次实发里真正出现过的那一份，不是当前磁盘。
+        legacyHistory: sentInstructions.kind === 'note-instructions',
         failed: instructionError !== '',
         error: instructionError,
       }
@@ -3512,6 +3944,16 @@ function exposeService(ctx, api) {
       log('发送页请求概要失败：' + messageOf(error))
     }
     const liveTools = liveRequestInfo === null ? null : toolPartFromDefinitions(liveRequestInfo.tools)
+    // 工具 schema 的来源优先级：装配结果里的 `assembly.tools` 最高——那是宿主这一次
+    // 真的带上请求的那一份（PTC 下是 run_code 的派生声明，native 下是各工具本体）。
+    // 工具服务实时表只是兜底：run_code 名字不变但绑定集合变了的时候（用户开关了
+    // 某个工具），实时表看不出差别，装配结果里才有新的绑定列表。
+    // 装配结果里的 tools 是这一轮真正会带上的那份；明确空数组也是事实（这一轮
+    // 0 个工具），不能因为长度为 0 就退回实时工具表——那会把「没有工具」显示成
+    // 「有工具」。只有装配没给 tools（null/undefined）时才用实时表兜底。
+    if (preview.ok === true && Array.isArray(preview.snapshot?.tools)) {
+      elsewhere.tools = toolPartOfAssembly(preview.snapshot.tools, { full: true })
+    }
     // 发送页的「预演」用当前工具表；只有实发才用 request/header 里的旧清单。
     if (requestInfo !== null && elsewhere.tools !== null) {
       requestInfo.toolCount = elsewhere.tools.count
@@ -3582,6 +4024,8 @@ function exposeService(ctx, api) {
     let sessionAgent
     let sessionEvents = null
     let liveRequestInfo = null
+    let liveEvents = []
+    let liveBoundary = { seq: 0, kind: 'none' }
     const live = inspector.latest(session)
     // 明确要看「上次实发」却没有快照时，不能悄悄回落到预演：那会把当前草稿、
     // 磁盘指令和当前记忆混进一份看起来像实发的报文。
@@ -3590,11 +4034,13 @@ function exposeService(ctx, api) {
     }
     let snapshot = live
     let fullSnapshot = inspector.latestFull(session)
+    let previewApplied = false
     if (mode === 'preview') {
       const preview = await previewAssembly(session, revision)
       if (preview.ok === true && preview.snapshot !== null) {
         snapshot = preview.snapshot
         fullSnapshot = preview.full ?? fullSnapshot
+        previewApplied = true
       }
     }
     const elsewhere = await (async () => {
@@ -3607,27 +4053,57 @@ function exposeService(ctx, api) {
           log('报文读取会话事件失败：' + messageOf(error))
         }
       }
-      const info = live === null ? null : latestRequestInfo(sessionEvents, {}, { strict: true })
+      // 实发边界 = 最后一条 assistant/message（见 lib/request-info.mjs 的
+      // liveBoundary）。用 request/header 的 seq 会漏掉「同一 header 下的后续轮」，
+      // 让上次实发看起来只发了第一句。
+      // fallbackHeader 只用于首轮「header 已记、回复还没回来」的旧场景：这时
+      // 没有 assistant 可当边界，退回最后一条 header，报文仍能显示这次已发出的
+      // 内容，而不是一句「没有实发」。
+      const window = liveWindowOf(sessionEvents, { fallbackHeader: true })
+      liveBoundary = window.boundary
+      liveEvents = Array.isArray(window.events) ? window.events : []
+      // 历史、工具、参数、片段都来自这同一个 window；usage 单独从收尾回复取，
+      // 否则报文会显示上一条 assistant 的旧用量。
+      const info = live === null
+        ? null
+        : latestRequestInfo(window.events, {}, { strict: true, closing: window.closing })
       liveRequestInfo = info
-      return elsewhereOf(session, { events: sessionEvents, cutSeq: info?.seq })
+      return elsewhereOf(session, {
+        events: sessionEvents,
+        liveEvents: window.events,
+        liveBoundary: window.boundary,
+      })
     })()
     const agent = sessionAgent
     // 请求概要与工具声明必须来自同一条 request/header。切模型或停用工具后，
     // 「上次实发」不能显示成当前配置——那是预演，不是已经发出去的那一份。
     let requestInfo = null
-    try {
-      const current = agent !== undefined && agent !== null && typeof agent.model?.current === 'function'
-        ? agent.model.current()
-        : null
-      requestInfo = latestRequestInfo(sessionEvents, mode === 'preview' ? (current ?? {}) : {}, mode === 'live' ? { strict: true } : {})
-    } catch (error) {
-      log('报文请求概要失败：' + messageOf(error))
+    if (mode === 'live') {
+      // 实发只认 liveWindow 里那一条 header，不再从全量日志另折一次（那会把
+      // 边界之后才写的下一条 header 混进来）。
+      requestInfo = liveRequestInfo
+    } else {
+      try {
+        const current = agent !== undefined && agent !== null && typeof agent.model?.current === 'function'
+          ? agent.model.current()
+          : null
+        requestInfo = latestRequestInfo(sessionEvents, current ?? {})
+      } catch (error) {
+        log('报文请求概要失败：' + messageOf(error))
+      }
     }
     let tools = null
     if (mode === 'live') {
       tools = toolPartFromDefinitions(requestInfo?.tools, { full: true })
-    } else if (agent !== undefined && agent !== null) {
-      tools = toolPartOf(agent.ctx?.get?.('tools') ?? safeService(ctx, 'tools'), agent, { full: true })
+    } else {
+      // 预演优先 assembly.tools：那是这一轮真正要带上的声明，包含 run_code 的
+      // 派生绑定；明确空数组也要保留成「0 个工具」，不能退回实时表。
+      const assemblyTools = previewApplied && Array.isArray(snapshot?.tools) ? snapshot.tools : null
+      if (assemblyTools !== null) {
+        tools = toolPartOfAssembly(assemblyTools, { full: true })
+      } else if (agent !== undefined && agent !== null) {
+        tools = toolPartOf(agent.ctx?.get?.('tools') ?? safeService(ctx, 'tools'), agent, { full: true })
+      }
     }
     // 预演要显示「现在按发送会用哪些工具」，不是上一条请求头里的旧清单。
     if (mode === 'preview' && tools !== null && requestInfo !== null) {
@@ -3641,13 +4117,30 @@ function exposeService(ctx, api) {
     }
     const wireParts = mode === 'live' ? elsewhere.liveParts : elsewhere.parts
 
-    const sections = Array.isArray(fullSnapshot?.sections) ? fullSnapshot.sections : []
-    const complete = sections.filter((entry) => entry.complete === true)
-    const effective = complete.length === 1 ? complete : sections
-    const system = effective
-      .map((entry) => (typeof entry.text === 'string' ? entry.text.trim() : ''))
-      .filter((text) => text !== '')
-      .join('\n\n')
+    // 实发的 system 优先用日志里真正 append 过的 `system/message`：那是发送时
+    // 模型实际读到的那一份。装配快照可能是下一轮、甚至是预演留下的，不能拿来
+    // 冒充「已经发出去」。日志里没有 system/message（旧宿主）时才退回装配快照，
+    // 并把来源标成 assembly，让面板自己说明这不是实发日志。
+    let system = ''
+    let systemUnresolved = []
+    let systemSource = 'assembly'
+    const sentSystem = mode === 'live' ? systemFromEvents(liveEvents) : null
+    if (sentSystem !== null) {
+      system = sentSystem.text
+      systemSource = 'log'
+    } else {
+      // 系统提示词按宿主 renderPrompt 的规则渲染：retire 段过滤、{{name}} 插值、
+      // 每段 trim 后丢弃空串再空行连接。自己拼一遍会漏掉这三条，报文里的 system
+      // 就会和实发不一致——尤其是带提示词变量的段和 retire 通知。
+      const systemView = fullSnapshot === null || fullSnapshot === undefined ? null : {
+        sections: Array.isArray(fullSnapshot.sections) ? fullSnapshot.sections : [],
+        variables: fullSnapshot.variables ?? {},
+      }
+      const systemRendered = systemView === null ? { text: '', unresolved: [] } : renderPromptText(systemView)
+      system = systemRendered.text
+      systemUnresolved = systemRendered.unresolved
+      systemSource = systemView === null ? 'none' : (mode === 'live' ? 'assembly' : previewApplied ? 'preview' : 'assembly')
+    }
 
     let instructions = ''
     // 推演成功但结果为空（没有 AGENTS.md、全被删光）也是有效状态：报文不能再
@@ -3706,13 +4199,12 @@ function exposeService(ctx, api) {
     // 报文页只能拼“本轮新增”，无法让用户看到历史上下文。
     let history = []
     if (mode === 'live') {
-      if (liveRequestInfo !== null && liveRequestInfo.seq > 0 && Array.isArray(sessionEvents)) {
-        // 实发历史必须从同一请求头之前的事件派生。deriveMessages 没有边界，
-        // 下一轮输入甚至图片消息都可能已经写进会话，按正文裁尾既会误删图片，
-        // 也会留下重复文本。事件本身带 seq，按 seq 截断最稳。
+      if (liveRequestInfo !== null && liveRequestInfo.seq > 0 && liveEvents.length > 0) {
+        // 实发历史必须和片段、工具、参数用同一个 liveWindow。拿 request/header
+        // 的 seq 当边界会只留下 header 之前那一条（同一 header 下的后续轮全丢），
+        // 那正是「真实路由只有 user1」的来源。
         const messages = []
-        for (const event of sessionEvents) {
-          if ((Number(event?.seq) || 0) > liveRequestInfo.seq) break
+        for (const event of liveEvents) {
           if (event?.type === 'user/message' || event?.type === 'developer/message') {
             messages.push(event.data?.source !== undefined ? event.data : event.data?.message)
           } else if (event?.type === 'assistant/message') {
@@ -3764,7 +4256,12 @@ function exposeService(ctx, api) {
       // 上一次的旧目录；实发仍只读日志。
       catalog: wireMode === 'preview' && elsewhere.catalog !== null ? elsewhere.catalog.text : '',
       catalogKnown: wireMode === 'preview' && elsewhere.catalog !== null,
-      contexts: Array.isArray(fullSnapshot?.contexts) ? fullSnapshot.contexts : [],
+      // 实发的运行时上下文同样只认日志：它是一条真实的 user/message，已经由
+      // 上面的 history 按原顺序铺开。再从装配快照补一段，既可能重复，也可能
+      // 把下一轮的快照混进上一轮。预演才按当前 contexts 渲染（宿主的插值规则：
+      // interpolate:false 的段保持字面量）。
+      contexts: wireMode === 'preview' && Array.isArray(fullSnapshot?.contexts) ? fullSnapshot.contexts : [],
+      contextVariables: wireMode === 'preview' ? (fullSnapshot?.variables ?? {}) : {},
       // 草稿为空时也把便签拼出来：这一轮的用户消息就只剩两侧标签，报文里不能
       // 装作什么都没有；真的一条都没有时 decorateUserText 会回空串，由
       // buildWire 继续走原来的空输入说明。
@@ -3780,13 +4277,26 @@ function exposeService(ctx, api) {
         : '',
       history,
       request: requestInfo,
+      // 没有回复的旧场景（header 兜底）要说清楚：这一轮已经发出、还在等回复，
+      // 不是一份完整的「上次实发」。
+      requestNote: wireMode === 'live' && liveBoundary.kind === 'header'
+        ? '这一轮已发出、还没有回复；按已写下的请求头与已记录的输入还原。'
+        : '',
     })
     return {
       ok: true,
       session,
       mode: wireMode,
+      // 实发边界：面板据此说明「这一份到哪一条为止」。
+      liveBoundary,
       decoration,
       targetError,
+      // system 的来源：log = 日志里真正发过的 system/message；assembly/preview =
+      // 装配快照（旧宿主没有日志时）；none = 两边都拿不到。
+      systemSource,
+      // 渲染 system 时没解析到的提示词变量：面板要能标出「这一段没插值」，
+      // 而不是显示一份看起来正常、其实和实发不同的文本。
+      systemUnresolved,
       ...wire,
     }
   })

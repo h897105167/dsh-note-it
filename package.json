@@ -1,6 +1,6 @@
 {
   "name": "dsh-note-it",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "DSH-NOTE-IT：便签式上下文、系统 / 工作区上下文透视、完整报文与发送前预演，并可从 GitHub 仓库勾选 issue 作为本轮目标。",
   "license": "Apache-2.0",
   "author": "h897105167",
